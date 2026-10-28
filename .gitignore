@@ -1,0 +1,9 @@
+__pycache__/
+*.py[cod]
+.venv/
+artifacts/
+
+# C++ build + backup artifacts
+build/
+cmake-build-*/
+backup/
