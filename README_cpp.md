@@ -1,9 +1,8 @@
 # C++ port (spec_cpp.md)
 
-A C++17 implementation of the Packet Tracer reader and the scaffolding for the
-simulator/renderer described in `spec_cpp.md`. Each component is a shared object
-(`.so`): `libpkt_reader.so` (done, verified), and planned `libpkt_renderer.so`
-and `libpkt_sim.so`.
+A C++17 implementation of everything in `spec_cpp.md`: the Packet Tracer
+reader, a deterministic 7-layer network simulator, and an OpenGL/Dear ImGui
+renderer + UI. Each engine is a shared object (`.so`); `pkt_app` composes them.
 
 ## Status
 
@@ -11,23 +10,24 @@ and `libpkt_sim.so`.
 | --- | --- | --- |
 | Reader (decode + model) | `libpkt_reader.so` | **Done — byte-exact, verified** |
 | Inspect harness | `pkt_inspect` | Done |
-| Class plan (renderer + sim) | `doc/` | planned |
-| Renderer (OpenGL, logical + physical) | `libpkt_renderer.so` | planned |
-| Simulator (deterministic, 7-layer) | `libpkt_sim.so` | planned |
-| Sim UI (reset / speed / follow-packet, send packet, MAC/NAT/packet inspection) | — | planned |
+| Simulator (deterministic, 7-layer) | `libpkt_sim.so` | **Done — verified on all 3 fixtures** |
+| Sim test harness | `pkt_sim_test` | 10 fixture scenarios plus `pkt_sim_regression` |
+| Renderer (logical + physical views) | `libpkt_renderer.so` | **Done** (GLFW/OpenGL/Dear ImGui) |
+| App (reset / speed / follow-packet, send packet, inspect) | `pkt_app` | **Done** |
 
 ## Build
 
-Requires g++, CMake, zlib, and **Libgcrypt 1.8+** (runtime `libgcrypt.so.20`;
-the reader `dlopen`s it — no dev package needed). GLFW/OpenGL are only needed for
-the renderer.
+Requires g++, CMake, zlib, **Libgcrypt 1.8+** (runtime `libgcrypt.so.20`;
+the reader `dlopen`s it — no dev package needed), and **GLFW + OpenGL**
+(development packages) for the renderer.
 
 ```sh
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ```
 
-Outputs: `build/lib/libpkt_reader.so` and `build/bin/pkt_inspect`.
+Outputs: `build/lib/libpkt_{reader,sim,renderer}.so` and
+`build/bin/{pkt_inspect,pkt_sim_test,pkt_app}`.
 
 ## Reader
 
@@ -52,17 +52,80 @@ Two interfaces:
 - **C++ model** (`pkt::Document` …) — the in-build interface for the renderer
   and simulator shared objects.
 
+## Simulator
+
+`libpkt_sim.so` is a deterministic, event-based network simulator covering all
+7 OSI layers (pragmatically): L2 ARP + switch MAC-table learning, L3 IP
+forwarding/longest-prefix routing + ICMP echo + NAT (PAT), L4 UDP + minimal
+TCP, L7 DNS / DHCP (4-way, pools from `ip dhcp pool`) / HTTP-lite. A virtual
+clock (integer µs) and a `(time, seq)`-keyed min-heap event queue make runs
+fully deterministic (no wall clock; a seeded splitmix64 PRNG only for DHCP
+xids). IOS running-configs are parsed (interface IPs/masks, NAT, DHCP pools +
+excluded addresses, name-servers, HTTP server, 802.1Q subinterfaces); L2
+domains drive router adjacency. Connected/static/default routes are applied;
+the simplified BFS RIP approximation is restricted to RIP-enabled routers. Host
+gateways come from saved settings or DHCP.
+
+Saved port MACs, subnet masks, gateways, power state and DHCP client flags are
+retained. Home wireless routers (`WirelessRouterNewGeneration` / `WirelessRouter`)
+use their native LAN/WAN settings and enabled `DHCP_SERVER/POOLS` ranges. Their
+LAN sockets form a bridge, isolated from WAN. The app starts saved DHCP clients
+on load and after Reset; lease failures time out and can be retried manually.
+
+## App (renderer + UI)
+
+`pkt_app <file.pkt>` builds a `Simulator` from the snapshot and runs
+`libpkt_renderer.so`:
+
+- **Logical view** — devices at their saved positions, with PNG icons; cables
+  color-coded (copper/serial/wireless-dashed); drag-pan, wheel-zoom, `F` fit;
+  click to select; minimap top-right.
+- **Physical view** (`P`) — navigable OpenGL locations, rooms, racks, and device placements.
+- **SimControl** (top bar) — `Full speed` / `Follow` (0.05–30 seconds per hop), Pause / Step, `Reset`, live t / packet / event counters.
+- **Packet log** — per-event type + src→dst + summary; the selected event (or
+  the latest one in follow mode) shows the full per-layer packet content.
+- **Send packet** — pick source/destination host + L7 kind (ICMP/UDP/DNS/
+  HTTP/DHCP) + payload; switches to follow mode so you can watch it.
+- **Inspect** — MAC tables per switch, NAT table per router, ARP cache per
+  device.
+
 ## Verify
 
 ```sh
 python3 tests/cpp_reader_crosscheck.py
 ./build/bin/pkt_inspect enterprise-network.pkt            # stage hashes + counts
 ./build/bin/pkt_inspect "4 Campus network design.pkt" --devices
+
+# simulator: 10 scenarios (dhcp, dhcp-startup, ping-local, ping-routed, nat, dns, http,
+# arp-fail, reset, determinism); exit code = number of failed scenarios
+./build/bin/pkt_sim_test enterprise-network.pkt
+./build/bin/pkt_sim_test "4 Campus network design.pkt"
+./build/bin/pkt_sim_test "4 Campus network design.pkt" --scenario http --events
+ctest --test-dir build --output-on-failure
+
+# app: interactive (needs a display); --smoke N renders N frames and exits
+# (works under Xvfb: xvfb-run ./build/bin/pkt_app file.pkt --smoke 60)
+./build/bin/pkt_app enterprise-network.pkt
+
+# headless input/geometry regression checks (exit 0 = pass), e.g. under Xvfb:
+# --pick-test NAME: synthetic click on NAME's screen position must select it
+#   (verifies mouse input end-to-end; device name from the fixture)
+# --y-orient-test: larger world Y must render lower on screen (.pkt is Y-down)
+# --screenshot PATH: dump the framebuffer as a 24-bit BMP (visual UI check)
+xvfb-run ./build/bin/pkt_app "4 Campus network design.pkt" \
+    --pick-test "Main Campus Router" --y-orient-test
 ```
 
 `cpp_reader_crosscheck.py` asserts the documented PTRE stage-hash vectors
 (`PTRE/file-format.md`) and field-by-field parity between the C++ model and the
-Python model on all supplied fixtures. All pass.
+Python model on all supplied fixtures. `pkt_sim_test` runs headless simulation
+scenarios end-to-end; all three supplied fixtures pass (scenarios whose
+precondition a fixture lacks are reported as SKIP).
+
+`pkt_sim_regression` decodes a small XML topology and checks concurrent leases,
+pool boundaries, static address exclusion, timeout/retry, reset, LAN bridging,
+WAN isolation/NAT, saved masks/gateways/MACs, disabled ports and router ARP sender
+identity. A failed DHCP attempt is reported as FAIL, not SKIP.
 
 ## Reader C ABI (summary)
 
@@ -80,3 +143,104 @@ long  pkt_reader_running_config_count(pkt_reader_t, long snapshot);
 char* pkt_reader_dump(pkt_reader_t, long snapshot);   // tab-separated model dump
 void  pkt_reader_free_string(char*);
 ```
+
+## OpenGL workspaces and packet playback
+
+Both scenes now draw their backgrounds, PNG device icons, cables, labels,
+minimap, selection outlines, and packet envelopes directly in OpenGL. ImGui
+provides navigation and control panels. Scene fitting uses the available canvas
+between the panels, and mouse coordinates remain correct on high-DPI displays.
+
+- Physical: click a location icon or the location tree to enter a city,
+  building, room, or rack. Breadcrumb buttons and Backspace navigate upward.
+  The reader retains saved CPUR coordinates, node dimensions/scales, background
+  paths, tiling, and rack slots. Devices appear at their saved room coordinates;
+  rack devices are spaced vertically. Links between collapsed containers and
+  packet activity use the corresponding container as the visible endpoint.
+  Unresolved placements remain accessible under **Unplaced / unresolved**.
+- Logical: nested clusters are navigable; each cluster uses its own background
+  and coordinates. Physical-only power distribution devices do not distort the
+  logical fit. Choosing a device in the sidebar enters its container/cluster.
+- Assets: base64 PNG/JPEG image-bank entries, inline cluster backgrounds,
+  custom logical/physical icons, and accompanying image files are supported.
+  Image decoding uses file signatures, with compressed-input and decoded-size
+  limits. Missing installation artwork uses original schematic PNGs from
+  `assets/backgrounds/` and `assets/icons/`. Embedded decode failures appear in
+  the physical sidebar. `pkt_inspect FILE --assets` reports embedded bytes and
+  saved background references. See [samples/README.md](samples/README.md) for the
+  downloaded Smart Home PKT with **59 embedded PNGs**.
+- Playback: **Follow** advances only after the current wire animation arrives.
+  Set **seconds / hop** from **0.05 to 30 seconds** (logarithmic slider; Ctrl-click
+  allows numeric input). **Pause** / Space freezes simulation and animations;
+  **Step** / Right Arrow processes one simulator event. **Full speed** drains
+  quickly. Reset clears active animations and restarts saved DHCP clients.
+- Colors: amber ARP, purple DHCP, teal DNS, cyan ICMP, blue TCP/HTTP, pink UDP;
+  green indicates delivery and red indicates a drop/failure. Matching log colors,
+  packet envelopes, trails, and component pulses use the same palette. Wireless
+  cables are dashed; down links are red. Hover a device to see port labels.
+
+PNG assets are copied into `build/bin/assets` on configure. They can be edited
+there, or overridden with `PKT_ASSET_DIR=/path/to/assets`. Rebuild original artwork
+with `python3 tools/generate_icons.py` (Pillow). `stb_image.h` is vendored from
+[nothings/stb](https://github.com/nothings/stb) with its upstream license included.
+
+```sh
+./build/bin/pkt_app samples/smart-home.pkt
+./build/bin/pkt_app enterprise-network.pkt --physical --location Rack --follow --hop-seconds 5
+xvfb-run -a ./build/bin/pkt_renderer_regression samples/smart-home.pkt
+```
+
+The renderer regression covers actual OpenGL texture uploads, all 59 embedded
+sample images, logical/physical navigation and picking, broadcast wire endpoints,
+pause, single step, 30-second hops, end-to-end ping, and animation reset. It is
+registered with CTest when Xvfb is installed. CLI options `--fixed-dt SECONDS`,
+`--screenshot-frames N`, and `--send SRC DST` support repeatable visual checks.
+
+IoT programs and animated component states saved in a PKT remain inert data;
+the viewer displays generic component artwork when installation graphics are
+absent. The downloaded sample's static house background is rendered from its
+embedded image bank.
+
+## Larger-network corrections
+
+Switch access/trunk VLANs, native VLANs, allowed lists, router dot1Q termination,
+and per-VLAN MAC learning now keep department traffic isolated. Redundant bridge
+links use a static per-VLAN forwarding forest. Wireless APs support multiple
+clients, and queued bursts share ARP resolution. Follow playback advances
+simultaneous arrivals together instead of serializing the entire network.
+
+The switch PNG is unchanged; router/Other use distinct round-router and
+component symbols, with separate cloud/power icons for those known device types.
+See [simulation validation](doc/simulation-validation.md) for the 274-device,
+256-client, 600-packet playback checks and the simulator's remaining limits.
+
+## Native projects and editor
+
+Launch `./build/bin/pkt_app` without arguments for a new network. File > Open /
+Import browses `.ptre`, `.netsim`, `.pkt`, and `.pka` files. Save defaults to
+ZIP-based `.ptre` packages with JSON metadata, `network.netsim`, and bundled
+assets. Reserved machine/extension files survive package resaves. Standalone
+`.netsim` open/save remains supported. Both formats retain device/port settings,
+cables, logical/physical positions and images. PKT sources remain intact.
+See [the package format](file_format.md).
+
+Use the sidebar palette to place devices, then Connect to pick endpoints and
+compatible ports. Copper straight/crossover, fiber, serial DCE/DTE and console
+cables are supported. Select/drag moves devices; Properties edits IP settings and
+configuration. Delete and Undo/Redo operate on the network model. New/Open/Quit
+protect unsaved changes. See [native format and editor](doc/native-projects.md)
+for details, shortcuts and current cable simulation limits.
+
+Try `./build/bin/pkt_app samples/basic-lan.netsim` for a ready-to-run network.
+
+Device configuration: double-click a device for interface settings, routing and
+IOS configuration. See [the configuration guide](doc/native-projects.md).
+The [configured two-LAN example](samples/network-configured.netsim) uses Router3
+between `192.168.1.0/24` and `192.168.2.0/24`. PKT/PKA import remains supported;
+edited projects save as `.ptre` or `.netsim` (Packet Tracer export is not implemented).
+
+Packet Tracer import now has a separate **Saved settings** view for recorded
+IP/MAC addresses, VLAN names/membership, logical interfaces and saved DHCP leases.
+See [import fidelity and coverage](doc/packet-tracer-import.md) for mapping rules,
+verification and current limits. `pkt_inspect <file.pkt> --config` prints imported
+interface/VLAN settings and both running and startup configurations.

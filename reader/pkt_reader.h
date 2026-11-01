@@ -76,11 +76,33 @@ void pkt_reader_free_string(char* s);
 namespace pkt {
 
 // A hardware port object (MODULE/SLOT/.../PORT). Only explicit saved fields are
-// kept; interface names come from cable records, not guessed here.
+// kept; named interfaces retain the evidence used to map hardware to IOS.
 struct Port {
+    std::string name;
+    std::string name_source, module_model, bia, description, speed, duplex;
+    std::vector<int> hardware_slots;
+    int module_port_index=-1;
+    std::string ipv6_link_local;
+    std::vector<std::string> ipv6_addresses;
+    std::string lease_ip, lease_mask, lease_gateway, lease_dns, lease_server;
     std::string source_path;
     std::string kind; // PORT/TYPE (e.g. eCopperGigabitEthernet)
     std::string ip;   // PORT/IP
+    std::string subnet, gateway, dns, mac, power;
+    bool dhcp_enabled = false;
+};
+
+struct DhcpPoolConfig {
+    std::string network, mask, start, end, gateway, dns;
+};
+
+struct VlanConfig {
+    int id=1;
+    std::string name, source="saved database";
+    bool rspan=false;
+};
+struct DhcpLeaseConfig {
+    std::string ip, mac, host_port, lease_time, mask, gateway, dns;
 };
 
 struct Device {
@@ -92,12 +114,22 @@ struct Device {
     std::string system_name;  // ENGINE/SYS_NAME
     std::string power;        // ENGINE/POWER
     std::optional<std::pair<double, double>> position; // WORKSPACE/LOGICAL X/Y
+    std::optional<std::pair<double, double>> physical_position; // CPUR scene coordinates
+    std::string logical_icon, physical_icon; // keys into Snapshot::images
     std::string cluster;      // WORKSPACE/LOGICAL/DEVCLUSTERID
     std::string source_path;
     std::vector<Port> ports;
     std::vector<std::string> running_config; // ENGINE/RUNNINGCONFIG/LINE (ordered)
     std::vector<std::string> startup_config; // ENGINE/STARTUPCONFIG/LINE (ordered)
     std::string ssid;         // saved wireless SSID (server or client)
+    std::string gateway;
+    std::string dns, base_mac;
+    std::vector<VlanConfig> vlans; // ENGINE/VLANS is distinct from IOS text
+    std::string lan_ip, lan_subnet, internet_ip, internet_subnet, internet_gateway;
+    std::vector<DhcpPoolConfig> dhcp_pools; // saved pools, including disabled servers
+    std::vector<DhcpLeaseConfig> dhcp_leases;
+    std::optional<bool> dhcp_server_enabled;
+    std::optional<bool> dns_enabled, http_enabled;
 };
 
 struct Link {
@@ -131,6 +163,10 @@ struct PhysicalNode {
     std::vector<std::string> uuid_path;
     std::string source_path;
     std::optional<std::pair<double, double>> position;
+    std::string background;
+    double width = 0, height = 0, sx = 1, sy = 1;
+    bool tiled = false;
+    int slot = 0, subslot = 0;
     int parent = -1;
     std::vector<int> children;
     std::vector<int> device_indices;
@@ -150,6 +186,19 @@ struct PhysicalWorkspace {
     std::vector<std::string> diagnostics;
 };
 
+struct LogicalCluster {
+    std::string id, name, background;
+    std::vector<uint8_t> background_bytes;
+    std::optional<std::pair<double,double>> position;
+    bool tiled = false;
+    int parent = -1;
+};
+
+struct EmbeddedImage {
+    std::string path;
+    std::vector<uint8_t> bytes;
+};
+
 struct Snapshot {
     std::string role;        // "User / current", "Initial / reset", ...
     std::string version;
@@ -158,7 +207,13 @@ struct Snapshot {
     std::vector<Link> links;
     std::vector<Note> notes;
     std::vector<std::string> diagnostics;
+    std::vector<std::string> import_diagnostics; // uncertain interface mappings
     PhysicalWorkspace physical;
+    std::vector<EmbeddedImage> images;
+    std::vector<LogicalCluster> clusters;
+    std::string logical_background;
+    bool logical_background_tiled = false;
+    std::vector<uint8_t> logical_background_bytes;
 };
 
 struct Document {

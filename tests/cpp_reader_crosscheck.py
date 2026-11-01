@@ -55,7 +55,8 @@ def load_lib(argv):
                  "pkt_reader_running_config_count"):
         getattr(lib, name).restype = ctypes.c_long
         getattr(lib, name).argtypes = [ctypes.c_void_p, ctypes.c_long]
-    lib.pkt_reader_dump.restype = ctypes.c_char_p
+    lib.pkt_reader_dump.restype = ctypes.c_void_p
+    lib.pkt_reader_free_string.argtypes = [ctypes.c_void_p]
     lib.pkt_reader_dump.argtypes = [ctypes.c_void_p, ctypes.c_long]
     return lib
 
@@ -89,16 +90,19 @@ def check_vectors(lib):
 
 
 def unesc(s):
-    return s.replace("\\t", "\t").replace("\\n", "\n").replace("\\r", "\r")
+    import re
+    return re.sub(r"\\([\\tnr])", lambda m: {"\\": "\\", "t": "\t", "n": "\n", "r": "\r"}[m[1]], s)
 
 
 def cpp_model(lib, path):
     h = lib.pkt_reader_load(path.encode(), 0)
     if not h:
         raise RuntimeError(f"could not load {path}")
-    raw = lib.pkt_reader_dump(h, 0).decode()
+    buffer = lib.pkt_reader_dump(h, 0)
+    raw = ctypes.string_at(buffer).decode()
+    lib.pkt_reader_free_string(buffer)
     lib.pkt_reader_free(h)
-    rec = {k: [] for k in ("devices", "ports", "links", "notes", "phys", "pl", "diag", "physdiag")}
+    rec = {k: [] for k in ("devices", "ports", "links", "notes", "phys", "pl", "diag", "physdiag", "portcfg", "devicecfg", "vlancfg", "running", "startup")}
     meta = {}
     for line in raw.splitlines():
         f = [unesc(x) for x in line.split("\t")]
@@ -110,6 +114,8 @@ def cpp_model(lib, path):
             rec["devices"].append(tuple(f[1:]))
         elif f[0] == "PORT":
             rec["ports"].append(tuple(f[1:]))
+        elif f[0] in ("PORTCFG", "DEVICECFG", "VLANCFG", "RUNNING", "STARTUP"):
+            rec[f[0].lower()].append(tuple(f[1:]))
         elif f[0] == "LINK":
             rec["links"].append(tuple(f[1:]))
         elif f[0] == "NOTE":
@@ -175,6 +181,24 @@ def check_parity(lib, path):
     if [(str(p.device_index), str(p.node_index), p.reason)
         for p in snap.physical.placements.values()] != cpp["pl"]:
         mism.append("placements")
+    # Compare saved configuration directly with the decoded XML nodes. The
+    # original Python summary exposed only port TYPE/IP and missed these fields.
+    from pkt_viewer.parser import value
+    expected = {k: [] for k in ("portcfg", "devicecfg", "vlancfg", "running", "startup")}
+    for d in snap.devices:
+        did = str(d.index)
+        expected["devicecfg"].append((did, value(d.engine, "GATEWAY"), value(d.engine, "DNS_CLIENT/SERVER_IP"), value(d.engine, "BUILD_IN_ADDR")))
+        for i, p in enumerate(d.ports):
+            e = p.element
+            expected["portcfg"].append((did, str(i), *(value(e, k) for k in ("SUBNET", "PORT_GATEWAY", "PORT_DNS", "MACADDRESS", "POWER")),
+                "1" if value(e, "PORT_DHCP_ENABLE") in ("true", "1") else "0", *(value(e, k) for k in ("BIA", "DESCRIPTION", "IPV6_LINK_LOCAL"))))
+        for vlan in d.engine.findall("VLANS/VLAN"):
+            expected["vlancfg"].append((did, str(int(vlan.get("number"))), vlan.get("name", ""), "1" if int(vlan.get("rspan", "0")) else "0"))
+        expected["running"].extend((did, str(i), line) for i, line in enumerate(d.running_config))
+        expected["startup"].extend((did, str(i), line) for i, line in enumerate(d.startup_config))
+    for key, values in expected.items():
+        if values != cpp[key]:
+            mism.append(key)
     if snap.diagnostics != cpp["diag"]:
         mism.append("diag")
     if snap.physical.diagnostics != cpp["physdiag"]:
@@ -192,7 +216,7 @@ def main():
     print("  all stage hashes + counts match PTRE/file-format.md")
     print("== field-by-field parity vs Python model ==")
     fixtures = ["enterprise-network.pkt", "4 Campus network design.pkt",
-                "4 Campus network design2.pkt"]
+                "4 Campus network design2.pkt", "ptre_test.pkt", "samples/smart-home.pkt"]
     total = 0
     for path in fixtures:
         fp = os.path.join(HERE, path)

@@ -7,6 +7,7 @@
 // exposed so the port can be verified against the documented vectors.
 
 #include "pkt_reader.h"
+#include "pkt_device_config.h"
 #include "pkt_crypto.h"
 
 #include "tinyxml2.h"
@@ -411,7 +412,37 @@ void collect_ports(const XMLElement* engine, const std::string& sentinel,
         if (tag == "PORT" && f.parent_tag == "MODULE") {
             pkt::Port p;
             p.kind = extract(f.el, "TYPE", sentinel);
+            p.name=extract(f.el,"NAME",sentinel);
+            if(p.name.empty())p.name=extract(f.el,"INTERFACE_NAME",sentinel);
+            if(!p.name.empty())p.name_source="saved name";
+            const auto* module=f.el->Parent()?f.el->Parent()->ToElement():nullptr;
+            if(module)p.module_model=extract(module,"MODEL",sentinel);
+            p.module_port_index=0;
+            for(auto* sibling=f.el->PreviousSiblingElement("PORT");sibling;sibling=sibling->PreviousSiblingElement("PORT"))if(pkt::interface_type(extract(sibling,"TYPE",sentinel))==pkt::interface_type(p.kind))++p.module_port_index;
+            for(auto* ancestor=module;ancestor;ancestor=ancestor->Parent()?ancestor->Parent()->ToElement():nullptr)if(std::string(ancestor->Name())=="SLOT" || std::string(ancestor->Name())=="SUB_SLOT") {
+                int slot=0;for(auto* sibling=ancestor->PreviousSiblingElement(ancestor->Name());sibling;sibling=sibling->PreviousSiblingElement(ancestor->Name()))++slot;
+                p.hardware_slots.push_back(slot);
+            }
+            std::reverse(p.hardware_slots.begin(),p.hardware_slots.end());
+            p.bia=extract(f.el,"BIA",sentinel);p.description=extract(f.el,"DESCRIPTION",sentinel);
+            p.speed=extract(f.el,"SPEED",sentinel);p.duplex=extract(f.el,"FULLDUPLEX",sentinel);
+            p.ipv6_link_local=extract(f.el,"IPV6_LINK_LOCAL",sentinel);
+            if(const auto* addresses=f.el->FirstChildElement("IPV6_ADDRESSES"))
+                for(const auto* address=addresses->FirstChildElement();address;address=address->NextSiblingElement()) {
+                    auto value=extract(address,"ADDRESS",sentinel);
+                    if(value.empty())value=line_text(address,sentinel);
+                    auto prefix=extract(address,"PREFIX",sentinel);if(prefix.empty())prefix=extract(address,"PREFIX_LENGTH",sentinel);
+                    if(!prefix.empty() && value.find('/')==value.npos)value+="/"+prefix;
+                    if(!value.empty())p.ipv6_addresses.push_back(value);
+                }
             p.ip = extract(f.el, "IP", sentinel);
+            p.subnet = extract(f.el, "SUBNET", sentinel);
+            p.gateway = extract(f.el, "PORT_GATEWAY", sentinel);
+            p.dns = extract(f.el, "PORT_DNS", sentinel);
+            p.mac = extract(f.el, "MACADDRESS", sentinel);
+            p.power = extract(f.el, "POWER", sentinel);
+            std::string dhcp = extract(f.el, "PORT_DHCP_ENABLE", sentinel);
+            p.dhcp_enabled = dhcp == "true" || dhcp == "1";
             p.source_path = path_of(f.el);
             ports.push_back(std::move(p));
         } else {
@@ -427,11 +458,57 @@ void collect_ports(const XMLElement* engine, const std::string& sentinel,
     }
 }
 
+// Image payloads are base64-encoded file bytes, sometimes a Qt qCompress blob.
+std::vector<uint8_t> image_bytes(const std::string& text) {
+    static const std::string alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::vector<uint8_t> out;
+    unsigned acc = 0; int bits = 0;
+    size_t start = text.rfind("base64,"); start = start == std::string::npos ? 0 : start + 7;
+    for (size_t i = start; i < text.size(); ++i) {
+        unsigned char c = text[i];
+        if (std::isspace(c)) continue;
+        if (c == '=') break;
+        auto n = alphabet.find(c);
+        if (n == std::string::npos) return {};
+        acc = (acc << 6) | unsigned(n); bits += 6;
+        if (bits >= 8) { bits -= 8; out.push_back(uint8_t(acc >> bits)); }
+        if (out.size() > 32 * 1024 * 1024) return {};
+    }
+    if (out.size() > 6 && out[4] == 0x78) {
+        size_t n = (size_t(out[0]) << 24) | (size_t(out[1]) << 16) | (size_t(out[2]) << 8) | out[3];
+        if (n > 0 && n <= 32 * 1024 * 1024) {
+            std::vector<uint8_t> raw(n); uLongf len = n;
+            if (uncompress(raw.data(), &len, out.data()+4, out.size()-4) == Z_OK) { raw.resize(len); return raw; }
+        }
+    }
+    return out;
+}
+
 void build_snapshot(const XMLElement* root, const std::string& role, const std::string& path,
                     pkt::Snapshot& snap, const std::string& sentinel) {
     snap.role = role;
     snap.version = extract(root, "VERSION", sentinel);
     snap.source_path = path;
+    const XMLElement* bank = root->FirstChildElement("PIXMAPBANK");
+    for (auto* im = bank ? bank->FirstChildElement("IMAGE") : nullptr; im; im = im->NextSiblingElement("IMAGE")) {
+        auto bytes = image_bytes(extract(im, "IMAGE_CONTENT", sentinel));
+        if (!bytes.empty()) snap.images.push_back({extract(im, "IMAGE_PATH", sentinel), std::move(bytes)});
+    }
+    const XMLElement* cluster = find_path(root, "CLUSTERS/ROOTCLUSTER");
+    snap.logical_background = extract(cluster, "CLUSTER_BG_IMAGE", sentinel);
+    snap.logical_background_tiled = extract(cluster, "TILED_BG", sentinel) == "true";
+    snap.logical_background_bytes = image_bytes(extract(cluster, "CLUSTER_EMBEDDED_BG_IMAGE", sentinel));
+    std::function<void(const XMLElement*,int)> read_cluster = [&](const XMLElement* el,int parent) {
+        if(!el)return;
+        pkt::LogicalCluster c;
+        c.id=extract(el,"CLUSTERID",sentinel);c.name=extract(el,"NAME",sentinel);
+        c.background=extract(el,"CLUSTER_BG_IMAGE",sentinel);
+        c.background_bytes=image_bytes(extract(el,"CLUSTER_EMBEDDED_BG_IMAGE",sentinel));
+        c.tiled=extract(el,"TILED_BG",sentinel)=="true";c.parent=parent;c.position=parse_position(el,"X","Y");
+        int n=int(snap.clusters.size());snap.clusters.push_back(std::move(c));
+        for(auto* child=el->FirstChildElement("CLUSTER");child;child=child->NextSiblingElement("CLUSTER"))read_cluster(child,n);
+    };
+    read_cluster(cluster,-1);
 
     std::unordered_map<std::string, std::vector<int>> ids; // SAVE_REF_ID -> device indices
     std::vector<std::string> device_phys;                  // raw WORKSPACE/PHYSICAL per device
@@ -456,6 +533,9 @@ void build_snapshot(const XMLElement* root, const std::string& role, const std::
             d.system_name = extract(engine, "SYS_NAME", sentinel);
             d.power = extract(engine, "POWER", sentinel);
             d.position = parse_position(node, "WORKSPACE/LOGICAL/X", "WORKSPACE/LOGICAL/Y");
+            d.physical_position = parse_position(node, "WORKSPACE/PHYSICAL_CPUR/X", "WORKSPACE/PHYSICAL_CPUR/Y");
+            d.logical_icon = extract(node, "WORKSPACE/LOGICAL/CUSTOM_IMAGE_LOGICAL", sentinel);
+            d.physical_icon = extract(node, "WORKSPACE/LOGICAL/CUSTOM_IMAGE_PHYSICAL", sentinel);
             d.cluster = extract(node, "WORKSPACE/LOGICAL/DEVCLUSTERID", sentinel);
             d.source_path = path_of(node);
             const XMLElement* rc = find_path(node, "ENGINE/RUNNINGCONFIG");
@@ -469,7 +549,50 @@ void build_snapshot(const XMLElement* root, const std::string& role, const std::
                      line = line->NextSiblingElement("LINE"))
                     d.startup_config.push_back(line_text(line, sentinel));
             d.ssid = ssid_of(engine, sentinel);
+            d.gateway = extract(engine, "GATEWAY", sentinel);
+            d.dns=extract(engine,"DNS_CLIENT/SERVER_IP",sentinel);
+            d.base_mac=extract(engine,"BUILD_IN_ADDR",sentinel);
+            if(const auto* vlans=engine?engine->FirstChildElement("VLANS"):nullptr)
+                for(const auto* el=vlans->FirstChildElement("VLAN");el;el=el->NextSiblingElement("VLAN")) {
+                    pkt::VlanConfig vlan;vlan.id=el->IntAttribute("number",0);
+                    if(const char* name=el->Attribute("name"))vlan.name=name;
+                    vlan.rspan=el->IntAttribute("rspan",0)!=0;
+                    if(vlan.id>0 && vlan.id<=4094)d.vlans.push_back(std::move(vlan));
+                }
+            d.lan_ip = extract(engine, "LAN_IP_ADDRESS", sentinel);
+            d.lan_subnet = extract(engine, "LAN_SUBNET_MASK", sentinel);
+            d.internet_ip = extract(engine, "INTERNET_IP_ADDRESS", sentinel);
+            d.internet_subnet = extract(engine, "INTERNET_SUBNET_MASK", sentinel);
+            d.internet_gateway = extract(engine, "DEFAULT_GATEWAY", sentinel);
+            auto enabled = [&](const char* path) -> std::optional<bool> {
+                std::string s = extract(engine, path, sentinel);
+                if (s.empty()) return std::nullopt;
+                return s == "1" || s == "true";
+            };
+            d.dns_enabled = enabled("DNS_SERVER/ENABLED");
+            d.http_enabled = enabled("HTTP_SERVER/ENABLED");
+            d.dhcp_server_enabled=enabled("DHCP_SERVER/ENABLED");
+            if (find_path(engine,"DHCP_SERVER/POOLS")) {
+                const XMLElement* pools = find_path(engine, "DHCP_SERVER/POOLS");
+                for (const XMLElement* pool = pools ? pools->FirstChildElement("POOL") : nullptr;
+                     pool; pool = pool->NextSiblingElement("POOL")) {
+                    pkt::DhcpPoolConfig p;
+                    p.network = extract(pool, "NETWORK", sentinel);
+                    p.mask = extract(pool, "MASK", sentinel);
+                    p.start = extract(pool, "START_IP", sentinel);
+                    p.end = extract(pool, "END_IP", sentinel);
+                    p.gateway = extract(pool, "DEFAULT_ROUTER", sentinel);
+                    p.dns = extract(pool, "DNS_SERVER", sentinel);
+                    if(const auto* leases=pool->FirstChildElement("DHCP_POOL_LEASES"))
+                        for(const auto* lease=leases->FirstChildElement("DHCP_POOL_LEASE");lease;lease=lease->NextSiblingElement("DHCP_POOL_LEASE")) {
+                            pkt::DhcpLeaseConfig saved;saved.ip=extract(lease,"IP_ADDRESS",sentinel);saved.mac=extract(lease,"MAC_ADDRESS",sentinel);
+                            saved.host_port=extract(lease,"HOST_PORT",sentinel);saved.lease_time=extract(lease,"LEASE_TIME",sentinel);saved.mask=p.mask;saved.gateway=p.gateway;saved.dns=p.dns;d.dhcp_leases.push_back(std::move(saved));
+                        }
+                    d.dhcp_pools.push_back(std::move(p));
+                }
+            }
 
+            pkt::map_device_interfaces(d,snap.import_diagnostics);
             if (d.position == std::nullopt)
                 snap.diagnostics.push_back(d.name +
                                            ": missing/invalid saved logical coordinates; using a "
@@ -536,6 +659,8 @@ void build_snapshot(const XMLElement* root, const std::string& role, const std::
         }
     }
 
+    pkt::reconcile_cable_interfaces(snap);
+    pkt::restore_saved_dhcp_leases(snap);
     // Notes
     const XMLElement* phys_ws = root->FirstChildElement("PHYSICALWORKSPACE");
     if (phys_ws) {
@@ -571,6 +696,16 @@ void build_snapshot(const XMLElement* root, const std::string& role, const std::
             pn.uuid_path.push_back(pn.uuid);
             pn.source_path = path_of(el);
             pn.position = parse_position(el, "X", "Y");
+            pn.background = extract(el, "PATH", sentinel);
+            auto number = [&](const char* key, double fallback) {
+                std::string v = extract(el, key, sentinel);
+                char* end = nullptr; double n = std::strtod(v.c_str(), &end);
+                return !v.empty() && end && *end == 0 && std::isfinite(n) ? n : fallback;
+            };
+            pn.width = number("W", 0); pn.height = number("H", 0);
+            pn.sx = number("SX", 1); pn.sy = number("SY", 1);
+            pn.slot = int(number("SLOT", 0)); pn.subslot = int(number("SUB_SLOT", 0));
+            pn.tiled = extract(el, "BG_TILED", sentinel) == "true";
             pn.parent = parent;
             pw.nodes.push_back(pn);
             bool all_nonempty = true;
@@ -881,7 +1016,9 @@ long pkt_reader_running_config_count(pkt_reader_t h, long s) {
 
 static void append_escaped(std::string& o, const std::string& s) {
     for (char c : s) {
-        if (c == '\t')
+        if (c == '\\')
+            o += "\\\\";
+        else if (c == '\t')
             o += "\\t";
         else if (c == '\n')
             o += "\\n";
@@ -925,6 +1062,21 @@ char* pkt_reader_dump(pkt_reader_t h, long s) {
             append_escaped(o, dev.ports[pi].kind); o += "\t";
             append_escaped(o, dev.ports[pi].ip); o += "\n";
         }
+    auto record=[&](const std::string& type,const std::vector<std::string>& fields) {
+        o+=type;for(const auto& value:fields){o+='\t';append_escaped(o,value);}o+='\n';
+    };
+    for(const auto& dev:sn.devices) {
+        auto id=std::to_string(dev.index);
+        record("DEVICECFG",{id,dev.gateway,dev.dns,dev.base_mac});
+        for(size_t p=0;p<dev.ports.size();++p) {
+            const auto& port=dev.ports[p];
+            record("PORTCFG",{id,std::to_string(p),port.subnet,port.gateway,port.dns,port.mac,port.power,port.dhcp_enabled?"1":"0",port.bia,port.description,port.ipv6_link_local});
+            record("PORTNAME",{id,std::to_string(p),port.name,port.name_source});
+        }
+        for(const auto& vlan:dev.vlans)record("VLANCFG",{id,std::to_string(vlan.id),vlan.name,vlan.rspan?"1":"0"});
+        for(size_t i=0;i<dev.running_config.size();++i)record("RUNNING",{id,std::to_string(i),dev.running_config[i]});
+        for(size_t i=0;i<dev.startup_config.size();++i)record("STARTUP",{id,std::to_string(i),dev.startup_config[i]});
+    }
     for (const auto& l : sn.links) {
         o += "LINK\t" + std::to_string(l.index) + "\t" + std::to_string(l.source) + "\t" +
              std::to_string(l.target) + "\t";
