@@ -244,3 +244,60 @@ IP/MAC addresses, VLAN names/membership, logical interfaces and saved DHCP lease
 See [import fidelity and coverage](doc/packet-tracer-import.md) for mapping rules,
 verification and current limits. `pkt_inspect <file.pkt> --config` prints imported
 interface/VLAN settings and both running and startup configurations.
+
+
+## Physical 3D view
+
+In Physical mode, click **2D [V]** or press **V** to switch to 3D. The default
+2D map remains top down, with rack inventories shown in elevation. You can also
+launch directly with `./build/bin/pkt_app samples/basic-lan.netsim --3d`.
+
+Hold **right mouse + WASD** to fly, **Q/E** to move down/up, and **Shift** for
+faster movement. Right drag looks around, middle drag pans, **Alt + left drag**
+orbits, the wheel dollies, and **F** frames the scene. **Z is up**.
+Click equipment or containers to select/navigate; double-click equipment for
+its network settings. Drag equipment/cubes on their horizontal plane. Use the
+bottom **Physical scene objects** panel for precise XYZ position, Euler rotation
+and scale, then **Apply transform**. Select a device in the sidebar to focus it.
+
+**Add cube** creates a scene object at the centre of the view. **Materials...**
+provides concrete, wood and metal PNGs, renaming, and a **PNG path / Import PNG**
+control for custom images. Objects belong to the current physical location.
+Select **Move [G]**, **Rotate [R]** or **Scale [S]** in the scene toolbar for
+interactive XYZ arrows, move planes, rotation rings, and local/uniform scale
+handles. **Ctrl** or **Snap** enables snapping; **Esc** cancels a drag. Each drag
+is one Undo step.
+
+Equipment uses lightweight lit procedural chassis, monitors, rack frames,
+port-type-specific sockets and radio antennas. Wired links are curved tubes;
+Wi-Fi uses radio glyphs and airborne packet markers without physical cables.
+Wired packet playback follows the routed wires. Rack
+patch leads use clear front/side channels with minimal slack. Connections to
+other physical locations remain visible at labeled, clickable **To:** markers
+in both 2D and 3D; the sidebar lists external device/port pairs.
+
+**Background...** in the navigation bar sets, removes or tiles PNG backgrounds
+for each logical workspace/cluster and physical location. The default 3D floor
+follows its physical background. Backgrounds, cube materials and floor textures
+all use the existing file explorer to browse PNGs. Background images are embedded
+in `.netsim` and `.ptre` saves, with Undo/Redo that preserves simulation traffic.
+
+Save as **.ptre** to retain cubes, 3D transforms and bundled custom textures.
+The scene lives in `scene/physical.xml`, separately from `network.netsim`.
+Save from a `.netsim` with 3D edits opens Save As with a `.ptre` filename;
+the project API rejects lossy standalone saves. Scene edits support Undo/Redo
+without restarting traffic. See [physical 3D details](doc/physical-3d.md).
+
+
+Rack-mounted components move only vertically and snap to available units in the
+42U rack. Use the Z handle, drag the component, or edit **Rack unit**. Rotation,
+scale and lateral movement are locked while mounted. Full racks reject new
+components; slot placement survives Undo/Redo and `.ptre` saves. Cable ends share
+the socket layout and have connector plugs, continuous tube joins and a readable
+minimum width when zoomed out.
+
+
+The 3D floor uses the current physical view's image at its saved dimensions and
+orientation. The **Base plane** selector changes it to a built-in material or
+an imported PNG; choices are saved per location, and custom PNGs are bundled in
+`.ptre`. 3D meshes use backface culling with consistent outward face winding.

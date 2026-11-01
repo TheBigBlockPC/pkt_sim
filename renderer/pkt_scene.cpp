@@ -54,6 +54,7 @@ Texture PktRenderer::scene_texture(const std::string& path) {
 void PktRenderer::set_physical_view(bool on) {
     if(physical_==on)return;
     physical_=on;
+    if(!on){camera_look_=camera_pan_=camera_orbit_=drag3d_=gizmo_drag_=mouse_down_=false;if(win_)glfwSetInputMode(win_,GLFW_CURSOR,GLFW_CURSOR_NORMAL);}
     if(on && location_<0 && snap_ && !snap_->physical.roots.empty())location_=snap_->physical.roots[0];
     rebuild_view();
 }
@@ -63,6 +64,7 @@ void PktRenderer::enter_cluster(int cluster) {
 }
 void PktRenderer::enter_location(int node) {
     if(!snap_ || node < -2 || node == -1 || node >= int(snap_->physical.nodes.size()))return;
+    cube_selection_.clear();drag3d_=gizmo_drag_=mouse_down_=false;
     location_=node; physical_=true; rebuild_view();
 }
 void PktRenderer::rebuild_view() {
@@ -121,6 +123,7 @@ void PktRenderer::rebuild_view() {
     }
     std::set<std::pair<int,int>> used;
     int direct=0;
+    auto rack_slots=rack_layout(*snap_);
     for(size_t di=0;di<pos_.size();++di) {
         int node=di<pw.placements.size()?pw.placements[di].node_index:-1;
         if(location_==-2){if(node>=0)continue;auto p=snap_->devices[di].physical_position.value_or(std::make_pair(100+(direct%6)*140.0,80+(direct/6)*100.0));pos_[di]={p.first,p.second,true};++direct;continue;}
@@ -134,9 +137,8 @@ void PktRenderer::rebuild_view() {
         const auto& loc=pw.nodes[location_];
         if(loc.kind=="4") {
             // The saved X/slot is a rack unit, rather than a room pixel coordinate.
-            const auto& nd=pw.nodes[node];
-            double unit=nd.slot?nd.slot:(nd.position?nd.position->first:direct*2);
-            p.x=160;p.y=70+std::max(unit*24.0,direct*90.0);
+            int unit=rack_slots[di];
+            p.x=160;p.y=70+(std::max(1,unit)-1)*rack_map_unit;
         }else if(snap_->devices[di].physical_position) {
             p.x=snap_->devices[di].physical_position->first;p.y=snap_->devices[di].physical_position->second;
         }else if(pw.nodes[node].position){p.x=pw.nodes[node].position->first;p.y=pw.nodes[node].position->second;}
@@ -144,13 +146,16 @@ void PktRenderer::rebuild_view() {
         while(used.count({int(p.x/60),int(p.y/70)}))p.y+=90;
         used.insert({int(p.x/60),int(p.y/70)});pos_[di]=p;++direct;
     }
+    add_physical_portals();
     fit_scene();
 }
 bool PktRenderer::container_screen_pos(int node,double& x,double& y) const {
+    if(view_3d()){for(const auto& item:scene_items3d())if(item.place==node)return screen3d(vec(item.transform.position),x,y);return false;}
     for(const auto& p:places_)if(p.node==node){to_screen(p.p.x,p.p.y,x,y);return true;}
     return false;
 }
 int PktRenderer::pick_place(double x,double y) const {
+    if(view_3d()){auto items=scene_items3d();int picked=pick3d(x,y);return picked<0?-1:items[picked].place;}
     for(auto& p:places_){double sx,sy;to_screen(p.p.x,p.p.y,sx,sy);if(std::abs(x-sx)<45 && std::abs(y-sy)<42)return p.node;}
     return -1;
 }
@@ -230,6 +235,8 @@ void PktRenderer::draw_packets_gl() {
 }
 
 void PktRenderer::draw_scene_gl() {
+    if(view_3d()){draw_scene3d();return;}
+    glDisable(GL_CULL_FACE);
     int fbw,fbh,vw,vh;glfwGetFramebufferSize(win_,&fbw,&fbh);glfwGetWindowSize(win_,&vw,&vh);
     glViewport(0,0,fbw,fbh);glClearColor(.055f,.075f,.105f,1);glClear(GL_COLOR_BUFFER_BIT);
     if(!net_)return;
@@ -271,8 +278,8 @@ void PktRenderer::draw_scene_gl() {
         if(hover_==a || hover_==b){draw_text_gl((ax+bx)/2,(ay+by)/2,l.from_port+" - "+l.to_port+(standby.empty()?"":" [standby VLAN "+standby+"]"));}
     }
     for(const auto& p:places_) {
-        double x,y;to_screen(p.p.x,p.p.y,x,y);glColor4f(.1f,.16f,.23f,.9f);quad(x-48,y-38,96,80);
-        image_quad(textures_.get(asset_dir_+"/icons/"+(physical_?location_icon(snap_->physical.nodes[p.node].kind):"building")+".png"),x-36,y-31,72,48);
+        double x,y;to_screen(p.p.x,p.p.y,x,y);glColor4f(p.portal?.23f:.1f,.16f,p.portal?.34f:.23f,.9f);quad(x-48,y-38,96,80);
+        image_quad(textures_.get(asset_dir_+"/icons/"+(physical_?(p.portal?"room":location_icon(snap_->physical.nodes[p.node].kind)):"building")+".png"),x-36,y-31,72,48);
         draw_text_gl(x-ImGui::CalcTextSize(p.label.c_str()).x/2,y+21,p.label);
     }
     for(int i=0;i<int(pos_.size());++i) {

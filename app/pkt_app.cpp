@@ -30,13 +30,14 @@ int main(int argc, char** argv) {
     std::string pick_name;
     bool y_orient = false;
     std::string screenshot, location, send_src, send_dst;
-    bool physical=false, follow=false, file_dialog=false;
+    bool physical=false, three_d=false, follow=false, file_dialog=false;
     double fixed_dt=-1;
     float hop=1.2f;
     int screenshot_frames=6;
     for (int i = first_option; i < argc; ++i) {
         if(std::strcmp(argv[i],"--file-dialog")==0)file_dialog=true;
         else if(std::strcmp(argv[i],"--physical")==0)physical=true;
+        else if(std::strcmp(argv[i],"--3d")==0){physical=true;three_d=true;}
         else if(std::strcmp(argv[i],"--location")==0 && i+1<argc)location=argv[++i];
         else if(std::strcmp(argv[i],"--follow")==0)follow=true;
         else if(std::strcmp(argv[i],"--hop-seconds")==0 && i+1<argc)hop=std::atof(argv[++i]);
@@ -77,6 +78,7 @@ int main(int argc, char** argv) {
         if(n<0){std::fprintf(stderr,"Unknown physical location: %s\n",location.c_str());return 2;}
         r.enter_location(n);
     }
+    if(three_d)r.set_3d_view(true);
     if(!send_src.empty()) {
         int a=sim.net().device_by_name(send_src),b=sim.net().device_by_name(send_dst);
         if(a<0 || b<0 || !sim.send_icmp(a,b)){std::fprintf(stderr,"Cannot send between requested endpoints\n");return 2;}

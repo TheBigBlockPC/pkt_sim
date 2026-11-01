@@ -1,6 +1,8 @@
 #pragma once
 #include "pkt_reader.h"
 #include "pkt_zip.h"
+#include "pkt_scene_data.h"
+#include "pkt_rack.h"
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -36,6 +38,7 @@ public:
     bool dirty() const { return dirty_; }
     uint64_t revision() const { return revision_; }
     uint64_t simulation_revision() const { return simulation_revision_; }
+    uint64_t asset_revision() const { return asset_revision_; }
     bool can_undo() const { return !undo_.empty(); }
     bool can_redo() const { return !redo_.empty(); }
     void undo();
@@ -55,14 +58,32 @@ public:
     std::vector<std::string> configuration_issues(int device) const;
     void add_static_route(int device, const std::string& network, const std::string& mask,
                           const std::string& next_hop, const std::string& interface = "");
+    const PhysicalScene& physical_scene() const { return scene_; }
+    std::string add_scene_cube(const std::string& location, const Transform3D& transform);
+    void update_scene_cube(const SceneCube& cube);
+    void remove_scene_cube(const std::string& id);
+    Transform3D constrain_device_transform(int device, const Transform3D& transform) const;
+    void transform_device(int device, const Transform3D& transform);
+    void import_scene_texture(const std::string& cube, const std::string& png_path);
+    std::string floor_texture(const std::string& location) const;
+    void set_floor_texture(const std::string& location,const std::string& texture);
+    void import_floor_texture(const std::string& location,const std::string& png_path);
+    // Backgrounds belong to a logical cluster (empty ID for an unclustered
+    // workspace) or a physical node UUID, and travel in either native format.
+    void import_background(bool physical,const std::string& container,const std::string& png_path);
+    void clear_background(bool physical,const std::string& container);
+    void set_background_tiled(bool physical,const std::string& container,bool tiled);
 private:
     Document document_;
     std::string name_, path_, asset_source_;
     ProjectFiles package_files_;
     bool dirty_ = false;
-    uint64_t revision_ = 0, simulation_revision_=0;
-    std::vector<Snapshot> undo_, redo_;
-    void checkpoint();
-    void changed(bool simulation=true);
+    uint64_t revision_ = 0, simulation_revision_=0, asset_revision_=0;
+    PhysicalScene scene_;
+    struct History { Snapshot snapshot; PhysicalScene scene; bool simulation=true, assets=false; };
+    std::vector<History> undo_, redo_;
+    std::string next_scene_texture_key() const;
+    void checkpoint(bool simulation=true,bool assets=false);
+    void changed(bool simulation=true,bool assets=false);
 };
 }

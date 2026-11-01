@@ -58,6 +58,8 @@ PktRenderer::~PktRenderer() { shutdown(); }
 
 bool PktRenderer::init(const std::string& title, int width, int height) {
     if (!glfwInit()) return false;
+    glfwWindowHint(GLFW_SAMPLES,4);
+    glfwWindowHint(GLFW_DEPTH_BITS,24);
     win_ = glfwCreateWindow(width, height, title.c_str(), nullptr, nullptr);
     if (!win_) { glfwTerminate(); return false; }
     glfwMakeContextCurrent(win_);
@@ -188,10 +190,13 @@ void PktRenderer::fit_scene() {
     int vw=1600,vh=950;if(win_)glfwGetWindowSize(win_,&vw,&vh);
     scale_=std::clamp(std::min(std::max(100,vw-775)/(mxx-mnx),std::max(100,vh-430)/(mxy-mny)),0.005,4.0);
     off_x_=(mnx+mxx)/2;off_y_=(mny+mxy)/2;
+    if(view_3d())fit_scene3d();
 }
 
 void PktRenderer::select(int device) {
-    if (device >= 0 && net_ && device < (int)net_->devices.size()) selected_ = device;
+    cube_selection_.clear();
+    if(snap_ && device>=0 && device<int(snap_->devices.size()) && rack_container(*snap_,device)>=0)gizmo_mode_=GizmoMode::Move;
+    selected_ = device >= 0 && net_ && device < (int)net_->devices.size() ? device : -1;
 }
 
 void PktRenderer::center_on(int device) {
@@ -205,10 +210,12 @@ void PktRenderer::center_on(int device) {
     }
     off_x_ = pos_[device].x;
     off_y_ = pos_[device].y;
+    if(view_3d()) {auto t=device_transform3d(device,device_size3d(device));camera3d_.eye=vec(t.position)-camera3d_.forward()*3;}
 }
 
 bool PktRenderer::device_screen_pos(int dev, double& x, double& y) const {
     if (!net_ || dev < 0 || dev >= (int)pos_.size() || !pos_[dev].valid) return false;
+    if(view_3d())return screen3d(vec(device_transform3d(dev,device_size3d(dev)).position),x,y);
     to_screen(pos_[dev].x, pos_[dev].y, x, y);
     return true;
 }
@@ -217,10 +224,12 @@ void PktRenderer::debug_move(double x,double y) {
     if(!win_)return;
     glfwSetCursorPos(win_,x,y);glfwPollEvents();on_mouse_move(x,y);
 }
-void PktRenderer::debug_drag(double x0,double y0,double x1,double y1) {
-    debug_move(x0,y0);on_mouse_button(GLFW_MOUSE_BUTTON_LEFT,GLFW_PRESS);
-    debug_move(x1,y1);on_mouse_button(GLFW_MOUSE_BUTTON_LEFT,GLFW_RELEASE);
+void PktRenderer::debug_drag(double x0,double y0,double x1,double y1,int button) {
+    debug_move(x0,y0);on_mouse_button(button,GLFW_PRESS);
+    debug_move(x1,y1);on_mouse_button(button,GLFW_RELEASE);
 }
+void PktRenderer::debug_mouse_button(int button,bool pressed){on_mouse_button(button,pressed?GLFW_PRESS:GLFW_RELEASE);}
+void PktRenderer::debug_key(int key){on_key(key,0,GLFW_PRESS);on_key(key,0,GLFW_RELEASE);}
 void PktRenderer::debug_click(double x, double y) {
     if (!win_) return;
     glfwSetCursorPos(win_, x, y);
@@ -284,6 +293,7 @@ void PktRenderer::to_screen(double wx, double wy, double& sx, double& sy) const 
 }
 
 void PktRenderer::to_world(double sx, double sy, double& wx, double& wy) const {
+    if(view_3d()){Vec3 p;if(ground3d(sx,sy,0,p)){wx=p.x*100;wy=-p.y*100;}else {wx=camera3d_.eye.x*100;wy=-camera3d_.eye.y*100;}return;}
     int vw = 1200, vh = 800;
     if (win_) glfwGetWindowSize(win_, &vw, &vh);
     wx = (sx - (225 + vw - 430) / 2.0) / scale_ + off_x_;
@@ -292,6 +302,7 @@ void PktRenderer::to_world(double sx, double sy, double& wx, double& wy) const {
 
 int PktRenderer::pick_device(double sx, double sy) const {
     if (!net_ || pos_.empty()) return -1;
+    if(view_3d()){auto items=scene_items3d();int picked=pick3d(sx,sy);return picked<0?-1:items[picked].device;}
     int best = -1;
     double best_d = 20.0; // px radius
     for (int i = 0; i < (int)pos_.size(); ++i) {
@@ -312,6 +323,7 @@ void PktRenderer::on_mouse_button(int button, int action) {
     ImGui_ImplGlfw_MouseButtonCallback(win_, button, action, 0);
     double x = 0, y = 0;
     glfwGetCursorPos(win_, &x, &y);
+    if(view_3d()){mouse_button3d(button,action,x,y);return;}
     if (button != GLFW_MOUSE_BUTTON_LEFT && button != GLFW_MOUSE_BUTTON_MIDDLE) return;
     if (action == GLFW_PRESS) {
         editor_.drag_device=project_ && editor_.tool==EditorState::Select && !ImGui::GetIO().WantCaptureMouse?pick_device(x,y):-1;
@@ -334,7 +346,7 @@ void PktRenderer::on_mouse_button(int button, int action) {
         if (scene_press && !moved_ && !ImGui::GetIO().WantCaptureMouse) {
             if(project_ && editor_.tool!=EditorState::Select){editor_click(x,y);return;}
             int node=pick_place(x,y);
-            if(node>=0){if(physical_)enter_location(node);else enter_cluster(node);}
+            if(node!=-1){if(physical_)enter_location(node);else enter_cluster(node);}
             else {
                 int device=pick_device(x,y);select(device);
                 if(project_ && device>=0) {
@@ -351,6 +363,7 @@ void PktRenderer::on_mouse_move(double x, double y) {
     if (win_) ImGui_ImplGlfw_CursorPosCallback(win_, x, y);
     mouse_x_ = x;
     mouse_y_ = y;
+    if(view_3d()){mouse_move3d(x,y);return;}
     if (mouse_down_) {
         double dx = x - last_mouse_x_;
         double dy = y - last_mouse_y_;
@@ -369,6 +382,7 @@ void PktRenderer::on_scroll(double yoff) {
     if (yoff == 0) return;
     if (win_) ImGui_ImplGlfw_ScrollCallback(win_, 0.0, yoff);
     if (ImGui::GetIO().WantCaptureMouse) return; // over a panel: let the list scroll
+    if(view_3d()){camera3d_.eye=camera3d_.eye+camera3d_.forward()*(yoff*camera3d_.speed*.18);return;}
     int vw = 1200, vh = 800;
     if (win_) glfwGetWindowSize(win_, &vw, &vh);
     double wx, wy;
@@ -387,6 +401,7 @@ void PktRenderer::on_key(int key, int scancode, int action) {
     if (action != GLFW_PRESS || ImGui::GetIO().WantCaptureKeyboard) return; // typing
     bool control=glfwGetKey(win_,GLFW_KEY_LEFT_CONTROL)==GLFW_PRESS || glfwGetKey(win_,GLFW_KEY_RIGHT_CONTROL)==GLFW_PRESS;
     if(project_ && control){
+        if(drag3d_ && (key==GLFW_KEY_Z || key==GLFW_KEY_Y || key==GLFW_KEY_N || key==GLFW_KEY_O))drag3d_=gizmo_drag_=mouse_down_=false;
         if(key==GLFW_KEY_O)request_editor_action(EditorState::Open);
         else if(key==GLFW_KEY_N)request_editor_action(EditorState::New);
         else if(key==GLFW_KEY_S){if(glfwGetKey(win_,GLFW_KEY_LEFT_SHIFT)==GLFW_PRESS)choose_file(true);else save_editor_project();}
@@ -394,6 +409,17 @@ void PktRenderer::on_key(int key, int scancode, int action) {
         else if(key==GLFW_KEY_Y)project_->redo();
         return;
     }
+    if(view_3d() && camera_look_ && (key==GLFW_KEY_W || key==GLFW_KEY_A || key==GLFW_KEY_S || key==GLFW_KEY_D || key==GLFW_KEY_Q || key==GLFW_KEY_E))return;
+    if(view_3d() && key==GLFW_KEY_ESCAPE && drag3d_){drag3d_=gizmo_drag_=mouse_down_=false;return;}
+    if(view_3d() && !camera_look_ && !drag3d_){
+        if(key==GLFW_KEY_G){set_gizmo_mode(GizmoMode::Move);return;}
+        if(key==GLFW_KEY_R){set_gizmo_mode(GizmoMode::Rotate);return;}
+        if(key==GLFW_KEY_S){set_gizmo_mode(GizmoMode::Scale);return;}
+    }
+    if(view_3d() && key==GLFW_KEY_ESCAPE){cube_selection_.clear();selected_=-1;drag3d_=gizmo_drag_=false;mouse_down_=false;editor_.tool=EditorState::Select;return;}
+    if(view_3d() && key==GLFW_KEY_DELETE && drag3d_)drag3d_=gizmo_drag_=mouse_down_=false;
+    if(view_3d() && project_ && key==GLFW_KEY_DELETE && !cube_selection_.empty()){project_->remove_scene_cube(cube_selection_);cube_selection_.clear();return;}
+    if(physical_ && key==GLFW_KEY_V){set_3d_view(!view3d_);return;}
     if(project_ && key==GLFW_KEY_ESCAPE){editor_.tool=EditorState::Select;editor_.source=-1;return;}
     if(project_ && key==GLFW_KEY_DELETE && selected_>=0){project_->remove_device(selected_);return;}
     if (key == GLFW_KEY_F) fit_scene();
@@ -419,6 +445,7 @@ void PktRenderer::frame(Simulator& sim, double elapsed_seconds) {
     ImGui_ImplGlfw_NewFrame();
     ImGui::NewFrame();
 
+    move_camera3d(dt);
     draw_scene_gl();
     draw_overlay(sim);
     draw_top_bar(sim);
@@ -454,10 +481,13 @@ void PktRenderer::draw_overlay(Simulator&) {
                 ImGui::PopID();}}
     }
     ImGui::SameLine();if(ImGui::SmallButton("Fit [F]"))fit_scene();
+    if(physical_){ImGui::SameLine();if(ImGui::SmallButton(view3d_?"3D [V]":"2D [V]"))set_3d_view(!view3d_);}
+    draw_background_selector();
     if(project_){
         ImGui::TextColored(editor_.error?ImVec4(1,.45f,.4f,1):ImVec4(.65f,.82f,.95f,1),"%s",editor_.status.c_str());
     }
     ImGui::End();
+    if(view_3d()){draw_gizmo_toolbar3d();draw_floor_selector3d();}
 }
 
 void PktRenderer::draw_top_bar(Simulator& sim) {
@@ -676,6 +706,7 @@ void PktRenderer::draw_send_packet(Simulator& sim) {
 
 void PktRenderer::draw_inspect(Simulator& sim) {
     if (!net_) return;
+    if(view_3d()){draw_scene3d_tools();return;}
     ImGuiIO& io = ImGui::GetIO();
     float w = io.DisplaySize.x - 225 - 430 - 20, h = 190;
     if (w < 320) w = 320;
@@ -834,6 +865,20 @@ void PktRenderer::draw_physical_view(Simulator&) {
             ImGui::TextWrapped("Background: %s",scene_texture(p.background).id?"saved image loaded":"generic schematic (external image unavailable)");
             ImGui::SetItemTooltip("%s",p.background.c_str());
         }
+    }
+    if(std::any_of(places_.begin(),places_.end(),[](const Place& p){return p.portal;}) && ImGui::TreeNode("External connections")) {
+        for(size_t i=0;i<wires_.size();++i) {
+            const auto& wire=wires_[i];int remote=-1;
+            if(wire.a>=0 && device_place_[wire.a]>=0 && places_[device_place_[wire.a]].portal)remote=wire.a;
+            if(wire.b>=0 && device_place_[wire.b]>=0 && places_[device_place_[wire.b]].portal)remote=wire.b;
+            if(remote<0)continue;
+            std::string label=net_->devices[wire.a].name+" -> "+net_->devices[wire.b].name+"##external"+std::to_string(i);
+            bool clicked=ImGui::Selectable(label.c_str());
+            const auto destination=places_[device_place_[remote]];
+            ImGui::SetItemTooltip("%s\n%s: %s -> %s: %s\nClick to visit the remote endpoint",destination.label.c_str(),net_->devices[wire.a].name.c_str(),wire.from_port.c_str(),net_->devices[wire.b].name.c_str(),wire.to_port.c_str());
+            if(clicked){select(remote);center_on(remote);break;}
+        }
+        ImGui::TreePop();
     }
     ImGui::TextDisabled("Embedded: %zu  textures: %zu",snap_->images.size(),textures_.count());
     if(!asset_diagnostics_.empty() && ImGui::TreeNode("Image warnings")){for(auto& d:asset_diagnostics_)ImGui::TextWrapped("%s",d.c_str());ImGui::TreePop();}

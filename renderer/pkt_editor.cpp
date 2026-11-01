@@ -21,6 +21,7 @@ void PktRenderer::set_project(NetworkProject& project){
     bool bound=snap_==&project.snapshot() && net_;
     editor_.bound_revision=bound?project.revision():~uint64_t(0);
     editor_.bound_simulation=bound?project.simulation_revision():0;
+    editor_.bound_assets=bound?project.asset_revision():0;
     editor_.fit=editor_.reload_assets=!bound;
 }
 void PktRenderer::sync_project(Simulator& sim) {
@@ -35,18 +36,20 @@ void PktRenderer::sync_project(Simulator& sim) {
     }
     bool reset=editor_.bound_simulation!=project_->simulation_revision();
     double x=off_x_,y=off_y_,scale=scale_;int location=location_,cluster=cluster_;bool physical=physical_;
+    auto camera=camera3d_;auto cube_selection=cube_selection_;
     auto flights=std::move(flights_);size_t seen=seen_events_;uint64_t generation=seen_generation_;
     if(reset){editor_.source=editor_.target=-1;sim.build_from(project_->snapshot());sim.start_dhcp_clients();}
-    if(editor_.fit)physical_=false;
-    set_scene(sim.net(),project_->snapshot(),project_->asset_source(),editor_.reload_assets);
+    if(editor_.fit){physical_=false;cube_selection_.clear();draft_key3d_.clear();}
+    set_scene(sim.net(),project_->snapshot(),project_->asset_source(),editor_.reload_assets || editor_.bound_assets!=project_->asset_revision());
     if(!editor_.fit) {
-        if(physical && location>=0 && location<int(snap_->physical.nodes.size()))enter_location(location);
+        if(physical && (location==-2 || (location>=0 && location<int(snap_->physical.nodes.size()))))enter_location(location);
         else if(!physical && cluster>=0 && cluster<int(snap_->clusters.size()))enter_cluster(cluster);
-        off_x_=x;off_y_=y;scale_=scale;
+        off_x_=x;off_y_=y;scale_=scale;camera3d_=camera;cube_selection_=cube_selection;
     }
     if(!reset){flights_=std::move(flights);seen_events_=seen;seen_generation_=generation;}
     for(auto& d:snap_->devices)if(d.ref_id==selection){selected_=d.index;break;}
     editor_.selection.clear();editor_.bound_revision=project_->revision();editor_.bound_simulation=project_->simulation_revision();
+    editor_.bound_assets=project_->asset_revision();
     editor_.fit=false;editor_.reload_assets=false;editor_.cached_ports.clear();editor_.cache_revision=project_->revision();
 }
 const std::vector<ProjectPort>& PktRenderer::editor_ports(int dev) {
@@ -73,12 +76,50 @@ void PktRenderer::editor_click(double x,double y) {
 }
 void PktRenderer::choose_file(bool save) {
     editor_.error=false;
+    editor_.file_purpose=EditorState::Network;editor_.file_target.clear();
     editor_.save_mode=save;editor_.chooser_next=true;editor_.chooser_done=false;
     auto base=project_->path().empty()?fs::current_path():fs::path(project_->path()).parent_path();
     editor_.directory=editor_.directory_input=base.string();
     auto ext=lower(fs::path(project_->path()).extension().string());
-    editor_.filename=save?(project_->path().empty()?"network.ptre":fs::path(project_->path()).stem().string()+(ext==".netsim"?".netsim":".ptre")):"";
+    bool scene_data=!project_->physical_scene().cubes.empty() || !project_->physical_scene().devices.empty() || !project_->physical_scene().floors.empty();
+    editor_.filename=save?(project_->path().empty()?"network.ptre":fs::path(project_->path()).stem().string()+(ext==".netsim" && !scene_data?".netsim":".ptre")):"";
     editor_.replace_path.clear();
+}
+void PktRenderer::choose_png(EditorState::FilePurpose purpose,const std::string& target) {
+    editor_.file_purpose=purpose;editor_.file_target=target;
+    editor_.save_mode=false;editor_.show_all=false;editor_.error=false;
+    editor_.chooser_next=true;editor_.chooser_done=false;editor_.filename.clear();
+    if(editor_.directory.empty())editor_.directory=(project_->path().empty()?fs::current_path():fs::path(project_->path()).parent_path()).string();
+    editor_.directory_input=editor_.directory;
+}
+void PktRenderer::draw_background_selector() {
+    if(!project_)return;
+    ImGui::SameLine();ImGui::BeginDisabled(physical_ && location_<0);
+    if(ImGui::SmallButton("Background..."))ImGui::OpenPopup("View background");
+    ImGui::EndDisabled();
+    if(ImGui::BeginPopup("View background")) {
+        std::string target,path;bool tiled=false,has_image=false;
+        if(physical_) {
+            const auto& node=snap_->physical.nodes.at(location_);target=node.uuid;path=node.background;tiled=node.tiled;
+            ImGui::Text("Background: %s",node.name.c_str());has_image=!path.empty();
+        }else if(!snap_->clusters.empty()) {
+            const auto& cluster=snap_->clusters.at(cluster_);target=cluster.id;path=cluster.background;tiled=cluster.tiled;
+            ImGui::Text("Background: %s",cluster.name.c_str());has_image=!path.empty() || !cluster.background_bytes.empty();
+        }else {
+            path=snap_->logical_background;tiled=snap_->logical_background_tiled;
+            ImGui::TextUnformatted("Logical workspace background");has_image=!path.empty() || !snap_->logical_background_bytes.empty();
+        }
+        ImGui::TextDisabled("%s",path.empty()?(has_image?"Embedded image":"No image"):fs::path(path).filename().c_str());
+        if(ImGui::Button("Choose PNG...")) {
+            choose_png(physical_?EditorState::PhysicalBackground:EditorState::LogicalBackground,target);ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();ImGui::BeginDisabled(!has_image);
+        if(ImGui::Button("Remove")){project_->clear_background(physical_,target);editor_message("Background removed.");ImGui::CloseCurrentPopup();}
+        if(ImGui::Checkbox("Tile image",&tiled))project_->set_background_tiled(physical_,target,tiled);
+        ImGui::EndDisabled();
+        if(physical_)ImGui::TextUnformatted("The default 3D base plane uses this image too.");
+        ImGui::EndPopup();
+    }
 }
 void PktRenderer::request_editor_action(EditorState::Action action) {
     editor_.pending=action;
@@ -96,7 +137,8 @@ void PktRenderer::finish_editor_save(const std::string& path) {
 void PktRenderer::save_editor_project() {
     try {
         auto ext=lower(fs::path(project_->path()).extension().string());
-        if(!project_->path().empty() && (ext==".netsim" || ext==".ptre"))finish_editor_save(project_->path());
+        bool needs_package=ext==".netsim" && (!project_->physical_scene().cubes.empty() || !project_->physical_scene().devices.empty() || !project_->physical_scene().floors.empty());
+        if(!needs_package && !project_->path().empty() && (ext==".netsim" || ext==".ptre"))finish_editor_save(project_->path());
         else choose_file(true);
     }catch(const std::exception& e){editor_message(e.what(),true);}
 }
@@ -321,11 +363,13 @@ void PktRenderer::draw_editor_dialogs() {
         ImGui::SameLine();if(ImGui::Button("Cancel",{100,0})){editor_.pending=EditorState::None;ImGui::CloseCurrentPopup();}
         ImGui::EndPopup();
     }
-    if(editor_.chooser_next){ImGui::OpenPopup("Network files");editor_.chooser_next=false;}
+    bool png=editor_.file_purpose!=EditorState::Network;
+    const char* chooser=png?"PNG images":"Network files";
+    if(editor_.chooser_next){ImGui::OpenPopup(chooser);editor_.chooser_next=false;}
     ImGui::SetNextWindowSize({800,570},ImGuiCond_Appearing);
     ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(),ImGuiCond_Appearing,{.5f,.5f});
-    if(ImGui::BeginPopupModal("Network files",nullptr,ImGuiWindowFlags_NoSavedSettings)) {
-        ImGui::TextUnformatted(editor_.save_mode?"Save project (.ptre / .netsim)":"Open .ptre / .netsim or import .pkt / .pka");
+    if(ImGui::BeginPopupModal(chooser,nullptr,ImGuiWindowFlags_NoSavedSettings)) {
+        ImGui::TextUnformatted(png?"Choose a PNG image for this background or material":editor_.save_mode?"Save project (.ptre / .netsim)":"Open .ptre / .netsim or import .pkt / .pka");
         auto navigate=[&](const fs::path& path){std::error_code ec;auto full=fs::absolute(path,ec);if(ec || !fs::is_directory(full,ec)){editor_message("Directory not found",true);return;}editor_.directory=editor_.directory_input=full.lexically_normal().string();};
         if(ImGui::Button("Up"))navigate(fs::path(editor_.directory).parent_path());
         ImGui::SameLine();
@@ -336,7 +380,7 @@ void PktRenderer::draw_editor_dialogs() {
         for(fs::directory_iterator it(editor_.directory,error),end;!error && it!=end;it.increment(error)) {
             std::error_code ec;bool directory=it->is_directory(ec);if(!directory && !it->is_regular_file(ec))continue;
             auto ext=lower(it->path().extension().string());
-            if(directory || editor_.show_all || ext==".ptre" || ext==".netsim" || (!editor_.save_mode && (ext==".pkt" || ext==".pka")))entries.push_back(*it);
+            if(directory || editor_.show_all || (png?ext==".png":ext==".ptre" || ext==".netsim" || (!editor_.save_mode && (ext==".pkt" || ext==".pka"))))entries.push_back(*it);
         }
         std::sort(entries.begin(),entries.end(),[](const auto& a,const auto& b){std::error_code ec;bool ad=a.is_directory(ec),bd=b.is_directory(ec);return ad!=bd?ad:lower(a.path().filename().string())<lower(b.path().filename().string());});
         if(error)ImGui::TextWrapped("%s",error.message().c_str());
@@ -350,13 +394,25 @@ void PktRenderer::draw_editor_dialogs() {
         }
         ImGui::EndChild();
         ImGui::SetNextItemWidth(-1);submit|=ImGui::InputText("##filename",&editor_.filename,ImGuiInputTextFlags_EnterReturnsTrue);
-        if(editor_.error)ImGui::TextWrapped("%s",editor_.status.c_str());else ImGui::TextDisabled("%s",editor_.save_mode?"Resources are embedded; PKT source files remain intact.":"Double-click a file to open it.");
+        if(editor_.error)ImGui::TextWrapped("%s",editor_.status.c_str());else ImGui::TextDisabled("%s",png?"PNG images are embedded in the saved project.":editor_.save_mode?"Resources are embedded; PKT source files remain intact.":"Double-click a file to open it.");
         ImGui::BeginDisabled(editor_.filename.empty());if(ImGui::Button(editor_.save_mode?"Save":"Open",{100,0}))submit=true;ImGui::EndDisabled();
-        ImGui::SameLine();if(ImGui::Button("Cancel",{100,0})){editor_.pending=EditorState::None;ImGui::CloseCurrentPopup();}
+        ImGui::SameLine();if(ImGui::Button("Cancel",{100,0})){if(!png)editor_.pending=EditorState::None;ImGui::CloseCurrentPopup();}
         if(submit && !editor_.filename.empty()) {
             try {
                 auto path=fs::path(editor_.directory)/editor_.filename;
                 if(fs::is_directory(path))navigate(path);
+                else if(png) {
+                    if(lower(path.extension().string())!=".png")throw std::runtime_error("Choose a .png image.");
+                    if(!textures_.file(path.string()).id)throw std::runtime_error("Cannot decode this PNG image.");
+                    switch(editor_.file_purpose) {
+                        case EditorState::CubePNG:project_->import_scene_texture(editor_.file_target,path.string());break;
+                        case EditorState::FloorPNG:project_->import_floor_texture(editor_.file_target,path.string());break;
+                        case EditorState::LogicalBackground:project_->import_background(false,editor_.file_target,path.string());break;
+                        case EditorState::PhysicalBackground:project_->import_background(true,editor_.file_target,path.string());break;
+                        default:break;
+                    }
+                    editor_.chooser_done=true;editor_message("Imported "+path.filename().string());
+                }
                 else if(editor_.save_mode) {
                     if(path.extension().empty())path+=".ptre";
                     auto ext=lower(path.extension().string());

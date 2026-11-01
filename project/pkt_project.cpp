@@ -27,6 +27,28 @@ std::string read_file(const std::filesystem::path& path,size_t limit=512ull*1024
     std::string text(size_t(size),'\0');file.seekg(0);
     require(text.empty() || bool(file.read(text.data(),text.size())),"Could not read "+path.string());return text;
 }
+std::string read_scene_png(const std::string& path) {
+    auto bytes=read_file(path,32*1024*1024);
+    require(bytes.size()>=24 && bytes.compare(0,8,"\x89PNG\r\n\x1a\n",8)==0,"Images must be PNG images");
+    auto dim=[&](int at){uint32_t v=0;for(int i=0;i<4;++i)v=(v<<8)|uint8_t(bytes[at+i]);return v;};
+    auto w=dim(16),h=dim(20);require(w>0 && h>0 && w<=8192 && h<=8192 && uint64_t(w)*h<=16*1024*1024,"PNG image dimensions exceed limits");
+    return bytes;
+}
+struct BackgroundRef {
+    std::string& path;
+    std::vector<uint8_t>* bytes;
+    bool& tiled;
+    PhysicalNode* node=nullptr;
+};
+BackgroundRef background_ref(Snapshot& snapshot,bool physical,const std::string& container) {
+    if(physical) {
+        for(auto& node:snapshot.physical.nodes)if(node.uuid==container)return {node.background,nullptr,node.tiled,&node};
+    }else {
+        if(snapshot.clusters.empty() && container.empty())return {snapshot.logical_background,&snapshot.logical_background_bytes,snapshot.logical_background_tiled};
+        for(auto& cluster:snapshot.clusters)if(cluster.id==container)return {cluster.background,&cluster.background_bytes,cluster.tiled};
+    }
+    throw std::runtime_error("Background location no longer exists");
+}
 void embed_references(Document& doc,const std::string& source) {
     auto base=source.empty()?std::filesystem::current_path():std::filesystem::absolute(source).parent_path();
     for(auto& s:doc.snapshots) {
@@ -75,7 +97,7 @@ void NetworkProject::create(const std::string& name) {
     document_={};document_.profile="native";document_.root_tag="NETSIM";document_.version="1";
     Snapshot s;s.role="Network";s.version="1";LogicalCluster root;root.id="root";root.name="Logical workspace";s.clusters.push_back(root);
     PhysicalNode room;room.name="Lab";room.kind="3";room.uuid="native:lab";room.uuid_path={room.uuid};s.physical.nodes.push_back(room);s.physical.roots={0};
-    document_.snapshots.push_back(std::move(s));name_=name;path_.clear();asset_source_.clear();package_files_.clear();undo_.clear();redo_.clear();dirty_=false;++revision_;++simulation_revision_;
+    document_.snapshots.push_back(std::move(s));name_=name;path_.clear();asset_source_.clear();package_files_.clear();scene_={};undo_.clear();redo_.clear();dirty_=false;++revision_;++simulation_revision_;++asset_revision_;
 }
 void NetworkProject::open(const std::string& path) {
     auto text=read_file(path);Document next;ProjectFiles files;std::string name=std::filesystem::path(path).stem().string();
@@ -84,7 +106,19 @@ void NetworkProject::open(const std::string& path) {
     else if(ext==".netsim" || text.substr(0,1024).find("<NETSIM")!=std::string::npos)next=decode_project(text,&name);
     else next=pkt::decode(std::vector<uint8_t>(text.begin(),text.end()),path);
     require(!next.snapshots.empty(),"File contains no network");
-    document_=std::move(next);package_files_=std::move(files);name_=name;path_=std::filesystem::absolute(path).string();asset_source_=path_;undo_.clear();redo_.clear();dirty_=false;++revision_;++simulation_revision_;
+    PhysicalScene next_scene;
+    if(files.count("scene/physical.xml")) {
+        next_scene=decode_physical_scene(files.at("scene/physical.xml"));
+        auto texture=[&](const std::string& path){if(path.rfind("assets/textures/",0)==0){require(files.count(path),"Missing physical scene texture");next_scene.textures[path]=files.at(path);}};
+        for(const auto& cube:next_scene.cubes)texture(cube.texture);
+        for(const auto& floor:next_scene.floors)texture(floor.second);
+    }
+    auto imported_slots=rack_layout(next.snapshots[0]);
+    for(size_t d=0;d<next.snapshots[0].devices.size();++d)if(rack_container(next.snapshots[0],int(d))>=0) {
+        auto found=next_scene.devices.find(next.snapshots[0].devices[d].ref_id);
+        if(found!=next_scene.devices.end())found->second=rack_transform(next.snapshots[0],int(d),imported_slots);
+    }
+    document_=std::move(next);scene_=std::move(next_scene);package_files_=std::move(files);name_=name;path_=std::filesystem::absolute(path).string();asset_source_=path_;undo_.clear();redo_.clear();dirty_=false;++revision_;++simulation_revision_;++asset_revision_;
 }
 void NetworkProject::save(const std::string& path) {
     auto file=std::filesystem::absolute(path);
@@ -92,14 +126,29 @@ void NetworkProject::save(const std::string& path) {
     require(ext==".netsim" || ext==".ptre","Save native projects with the .ptre or .netsim extension; PKT import files cannot be overwritten");
     Document portable=document_;embed_references(portable,asset_source_);
     std::string title=name_=="Untitled network"?file.stem().string():name_;
-    atomic_write(file,ext==".ptre"?encode_ptre(portable,title,package_files_):encode_project(portable,title));name_=title;path_=file.string();dirty_=false;
+    auto files=package_files_;
+    if(ext==".ptre") {
+        files["scene/physical.xml"]=encode_physical_scene(scene_);
+        for(const auto& texture:scene_.textures)files[texture.first]=texture.second;
+    }
+    // Scene-only edits cannot be represented by the standalone network format.
+    require(ext==".ptre" || (scene_.cubes.empty() && scene_.devices.empty() && scene_.floors.empty()),"Save as .ptre to retain 3D scene objects and transforms");
+    atomic_write(file,ext==".ptre"?encode_ptre(portable,title,files):encode_project(portable,title));name_=title;path_=file.string();dirty_=false;
 }
-void NetworkProject::checkpoint(){undo_.push_back(snapshot());if(undo_.size()>24)undo_.erase(undo_.begin());redo_.clear();}
-void NetworkProject::changed(bool simulation){dirty_=true;++revision_;if(simulation)++simulation_revision_;}
-void NetworkProject::undo(){if(undo_.empty())return;redo_.push_back(snapshot());document_.snapshots[0]=std::move(undo_.back());undo_.pop_back();changed();}
-void NetworkProject::redo(){if(redo_.empty())return;undo_.push_back(snapshot());document_.snapshots[0]=std::move(redo_.back());redo_.pop_back();changed();}
+void NetworkProject::checkpoint(bool simulation,bool assets){undo_.push_back({snapshot(),scene_,simulation,assets});if(undo_.size()>24)undo_.erase(undo_.begin());redo_.clear();}
+void NetworkProject::changed(bool simulation,bool assets){dirty_=true;++revision_;if(simulation)++simulation_revision_;if(assets)++asset_revision_;}
+void NetworkProject::undo(){if(undo_.empty())return;bool simulation=undo_.back().simulation,assets=undo_.back().assets;redo_.push_back({snapshot(),scene_,simulation,assets});document_.snapshots[0]=std::move(undo_.back().snapshot);scene_=std::move(undo_.back().scene);undo_.pop_back();changed(simulation,assets);}
+void NetworkProject::redo(){if(redo_.empty())return;bool simulation=redo_.back().simulation,assets=redo_.back().assets;undo_.push_back({snapshot(),scene_,simulation,assets});document_.snapshots[0]=std::move(redo_.back().snapshot);scene_=std::move(redo_.back().scene);redo_.pop_back();changed(simulation,assets);}
 int NetworkProject::add_device(DeviceTemplate t,double x,double y,const std::string& cluster,int container) {
-    require(std::isfinite(x) && std::isfinite(y),"Invalid device position");checkpoint();auto& s=document_.snapshots[0];
+    require(std::isfinite(x) && std::isfinite(y),"Invalid device position");
+    if(container<0 && !snapshot().physical.roots.empty())container=snapshot().physical.roots[0];
+    int new_slot=0;std::vector<int> existing_slots;
+    if(container>=0 && container<int(snapshot().physical.nodes.size()) && snapshot().physical.nodes[container].kind=="4") {
+        Device candidate;candidate.kind=device_template_name(t);int units=rack_device_units(candidate);
+        new_slot=available_rack_slot(snapshot(),container,units,std::clamp(1+int(std::round((y-70)/rack_map_unit)),1,rack_capacity-units+1));
+        require(new_slot>0,"Rack is full: no available units for this component");existing_slots=rack_layout(snapshot());
+    }
+    checkpoint();auto& s=document_.snapshots[0];if(new_slot)apply_rack_layout(s,existing_slots,container);
     Device d;d.index=int(s.devices.size());d.kind=device_template_name(t);if(t==DeviceTemplate::PC)d.kind="Pc";if(t==DeviceTemplate::AccessPoint)d.kind="AccessPoint";
     d.model="Generic "+std::string(device_template_name(t));d.power="true";d.position={{x,y}};d.physical_position=d.position;d.cluster=cluster;
     int id=1;while(std::any_of(s.devices.begin(),s.devices.end(),[&](const Device& v){return v.ref_id=="native:"+std::to_string(id);})){++id;}
@@ -114,12 +163,13 @@ int NetworkProject::add_device(DeviceTemplate t,double x,double y,const std::str
     if(t==DeviceTemplate::PC || t==DeviceTemplate::Laptop || t==DeviceTemplate::Server) {
         for(int n=10;n<255;++n){std::string ip="192.168.1."+std::to_string(n);bool used=false;for(auto& v:s.devices)for(auto& p:v.ports)if(p.ip==ip)used=true;if(!used){d.ports[0].ip=ip;d.ports[0].subnet="255.255.255.0";break;}}
     }
+    if(new_slot)d.physical_position={{160,70+(new_slot-1)*rack_map_unit}};
     s.devices.push_back(std::move(d));
     PhysicalPlacement placement;placement.device_index=int(s.devices.size())-1;
     if(container<0 && !s.physical.roots.empty())container=s.physical.roots[0];
     if(container>=0 && container<int(s.physical.nodes.size())) {
         PhysicalNode leaf;leaf.index=int(s.physical.nodes.size());leaf.parent=container;leaf.kind="6";leaf.name=s.devices.back().name;leaf.uuid=s.devices.back().ref_id;leaf.uuid_path=s.physical.nodes[container].uuid_path;leaf.uuid_path.push_back(leaf.uuid);leaf.position={{x,y}};
-        if(s.physical.nodes[container].kind=="4"){leaf.slot=std::max(1,int(std::round((y-70)/24)));leaf.position={{double(leaf.slot),0}};}
+        if(s.physical.nodes[container].kind=="4"){leaf.slot=new_slot;leaf.position={{double(leaf.slot),0}};}
         placement.node_index=leaf.index;placement.uuid_path=leaf.uuid_path;s.physical.nodes[container].children.push_back(leaf.index);s.physical.nodes.push_back(std::move(leaf));
     }else placement.reason="No physical container";
     s.physical.placements.push_back(std::move(placement));reindex(s);changed();return int(s.devices.size())-1;
@@ -150,13 +200,23 @@ void NetworkProject::remove_device(int dev) {
     require(dev>=0 && dev<int(snapshot().devices.size()),"Device no longer exists");checkpoint();auto& s=document_.snapshots[0];
     s.links.erase(std::remove_if(s.links.begin(),s.links.end(),[&](const Link& l){return l.source==dev || l.target==dev;}),s.links.end());
     for(auto& l:s.links){if(l.source>dev)--l.source;if(l.target>dev)--l.target;}
-    s.devices.erase(s.devices.begin()+dev);if(dev<int(s.physical.placements.size()))s.physical.placements.erase(s.physical.placements.begin()+dev);reindex(s);changed();
+    scene_.devices.erase(s.devices[dev].ref_id);s.devices.erase(s.devices.begin()+dev);if(dev<int(s.physical.placements.size()))s.physical.placements.erase(s.physical.placements.begin()+dev);reindex(s);changed();
 }
 void NetworkProject::move_device(int dev,double x,double y,bool physical) {
     require(dev>=0 && dev<int(snapshot().devices.size()) && std::isfinite(x) && std::isfinite(y),"Invalid device position");
     const auto& d=snapshot().devices[dev];if((physical?d.physical_position:d.position)==std::make_optional(std::make_pair(x,y)))return;
-    checkpoint();auto& s=document_.snapshots[0];if(physical){s.devices[dev].physical_position={{x,y}};if(dev<int(s.physical.placements.size())){int node=s.physical.placements[dev].node_index;if(node>=0){auto& n=s.physical.nodes[node];if(n.parent>=0 && s.physical.nodes[n.parent].kind=="4"){n.slot=std::max(1,int(std::round((y-70)/24)));n.position={{double(n.slot),0}};}else n.position={{x,y}};}}}
-    else s.devices[dev].position={{x,y}};
+    if(physical && rack_container(snapshot(),dev)>=0) {
+        auto slots=rack_layout(snapshot());auto t=rack_transform(snapshot(),dev,slots);
+        int slot=std::clamp(1+int(std::round((y-70)/rack_map_unit)),1,rack_capacity-rack_device_units(d)+1);
+        t.position[2]=rack_unit_center(slot,rack_device_units(d));transform_device(dev,t);return;
+    }
+    checkpoint(false);auto& s=document_.snapshots[0];
+    if(physical) {
+        s.devices[dev].physical_position={{x,y}};
+        if(dev<int(s.physical.placements.size())){int n=s.physical.placements[dev].node_index;if(n>=0)s.physical.nodes[n].position={{x,y}};}
+        auto transform=scene_.devices.find(s.devices[dev].ref_id);
+        if(transform!=scene_.devices.end()){transform->second.position[0]=x/100;transform->second.position[1]=-y/100;}
+    }else s.devices[dev].position={{x,y}};
     changed(false);
 }
 void NetworkProject::update_device(int dev,const std::string& name,bool powered,const std::string& ssid,const std::vector<std::string>& config) {
@@ -246,4 +306,103 @@ void NetworkProject::update_port(int dev,int index,const Port& port) {
     }
     changed();
 }
+std::string NetworkProject::add_scene_cube(const std::string& location,const Transform3D& transform) {
+    validate_transform(transform);
+    require(scene_.cubes.size()<10000,"Too many scene objects");
+    SceneCube cube;int id=1;
+    while(std::any_of(scene_.cubes.begin(),scene_.cubes.end(),[&](const SceneCube& c){return c.id=="cube:"+std::to_string(id);}))++id;
+    cube.id="cube:"+std::to_string(id);cube.location=location;cube.name="Cube "+std::to_string(id);cube.transform=transform;
+    checkpoint(false);scene_.cubes.push_back(cube);changed(false);return cube.id;
+}
+void NetworkProject::update_scene_cube(const SceneCube& cube) {
+    validate_transform(cube.transform);
+    require(cube.texture=="wood" || cube.texture=="metal" || cube.texture=="concrete" || scene_.textures.count(cube.texture),"Unknown scene texture");
+    auto it=std::find_if(scene_.cubes.begin(),scene_.cubes.end(),[&](const SceneCube& c){return c.id==cube.id;});require(it!=scene_.cubes.end(),"Scene object no longer exists");
+    checkpoint(false);*it=cube;changed(false);
+}
+void NetworkProject::remove_scene_cube(const std::string& id) {
+    auto it=std::find_if(scene_.cubes.begin(),scene_.cubes.end(),[&](const SceneCube& c){return c.id==id;});require(it!=scene_.cubes.end(),"Scene object no longer exists");
+    checkpoint(false);scene_.cubes.erase(it);changed(false);
+}
+Transform3D NetworkProject::constrain_device_transform(int device,const Transform3D& transform) const {
+    validate_transform(transform);require(device>=0 && device<int(snapshot().devices.size()),"Device no longer exists");
+    return constrain_rack_transform(snapshot(),device,transform);
+}
+void NetworkProject::transform_device(int device,const Transform3D& requested) {
+    auto transform=constrain_device_transform(device,requested);
+    int rack=rack_container(snapshot(),device);auto slots=rack>=0?rack_layout(snapshot()):std::vector<int>{};
+    if(rack>=0) {
+        auto current=rack_transform(snapshot(),device,slots);
+        if(current.position==transform.position)return;
+    }
+    checkpoint(false);auto& s=document_.snapshots[0];
+    if(rack>=0) {
+        apply_rack_layout(s,slots,rack);
+        int n=s.physical.placements[device].node_index;
+        int slot=rack_slot_at_height(transform.position[2],rack_device_units(s.devices[device]));
+        s.physical.nodes[n].slot=slot;s.physical.nodes[n].position={{double(slot),0}};
+        s.devices[device].physical_position={{160,70+(slot-1)*rack_map_unit}};
+        // Slot placement is authoritative for every member of this rack.
+        auto placed_slots=rack_layout(s);
+        for(size_t d=0;d<s.devices.size();++d)if(rack_container(s,int(d))==rack) {
+            auto found=scene_.devices.find(s.devices[d].ref_id);
+            if(found!=scene_.devices.end())found->second=rack_transform(s,int(d),placed_slots);
+        }
+    }else {
+        s.devices[device].physical_position={{transform.position[0]*100,-transform.position[1]*100}};
+        int n=device<int(s.physical.placements.size())?s.physical.placements[device].node_index:-1;
+        if(n>=0)s.physical.nodes[n].position=s.devices[device].physical_position;
+    }
+    scene_.devices[s.devices[device].ref_id]=transform;changed(false);
+}
+void NetworkProject::import_scene_texture(const std::string& id,const std::string& path) {
+    auto bytes=read_scene_png(path);
+    auto it=std::find_if(scene_.cubes.begin(),scene_.cubes.end(),[&](const SceneCube& c){return c.id==id;});require(it!=scene_.cubes.end(),"Scene object no longer exists");
+    auto key=next_scene_texture_key();
+    checkpoint(false);scene_.textures[key]=std::move(bytes);it->texture=key;changed(false);
+}
+
+std::string NetworkProject::next_scene_texture_key() const {
+    int index=1;std::string key;
+    do{key="assets/textures/custom-"+std::to_string(index++)+".png";}while(scene_.textures.count(key) || package_files_.count(key));
+    return key;
+}
+std::string NetworkProject::floor_texture(const std::string& location) const {
+    auto found=scene_.floors.find(location);return found==scene_.floors.end()?"physical":found->second;
+}
+void NetworkProject::set_floor_texture(const std::string& location,const std::string& texture) {
+    require(texture=="physical" || texture=="concrete" || texture=="wood" || texture=="metal" || scene_.textures.count(texture),"Unknown floor texture");
+    if(floor_texture(location)==texture)return;
+    checkpoint(false);
+    if(texture=="physical")scene_.floors.erase(location);else scene_.floors[location]=texture;
+    changed(false);
+}
+void NetworkProject::import_floor_texture(const std::string& location,const std::string& path) {
+    auto bytes=read_scene_png(path);auto key=next_scene_texture_key();
+    checkpoint(false);scene_.textures[key]=std::move(bytes);scene_.floors[location]=key;changed(false);
+}
+
+void NetworkProject::import_background(bool physical,const std::string& container,const std::string& path) {
+    auto bytes=read_scene_png(path);auto& snapshot=document_.snapshots[0];
+    auto target=background_ref(snapshot,physical,container);
+    int index=1;std::string key;
+    do{key="assets/backgrounds/custom-"+std::to_string(index++)+".png";}
+    while(package_files_.count(key) || std::any_of(snapshot.images.begin(),snapshot.images.end(),[&](const EmbeddedImage& image){return image.path==key;}));
+    checkpoint(false,true);
+    snapshot.images.push_back({key,{bytes.begin(),bytes.end()}});
+    target.path=key;target.tiled=false;if(target.bytes)target.bytes->clear();
+    if(target.node){target.node->width=target.node->height=0;target.node->sx=target.node->sy=1;}
+    changed(false,true);
+}
+void NetworkProject::clear_background(bool physical,const std::string& container) {
+    auto target=background_ref(document_.snapshots[0],physical,container);
+    if(target.path.empty() && (!target.bytes || target.bytes->empty()))return;
+    checkpoint(false,true);target.path.clear();if(target.bytes)target.bytes->clear();target.tiled=false;changed(false,true);
+}
+void NetworkProject::set_background_tiled(bool physical,const std::string& container,bool tiled) {
+    auto target=background_ref(document_.snapshots[0],physical,container);
+    if(target.tiled==tiled)return;
+    checkpoint(false);target.tiled=tiled;changed(false);
+}
+
 }

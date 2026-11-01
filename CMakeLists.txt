@@ -62,7 +62,7 @@ if(BUILD_TESTING)
 endif()
 
 # --------------------------------------------------------- native projects
-add_library(pkt_project STATIC project/pkt_project.cpp project/pkt_project_format.cpp project/pkt_configuration.cpp project/pkt_ptre.cpp project/pkt_zip.cpp)
+add_library(pkt_project STATIC project/pkt_project.cpp project/pkt_project_format.cpp project/pkt_configuration.cpp project/pkt_ptre.cpp project/pkt_zip.cpp project/pkt_scene_data.cpp project/pkt_rack.cpp)
 set_target_properties(pkt_project PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(pkt_project PUBLIC project)
 target_link_libraries(pkt_project PUBLIC pkt_reader pkt_sim PRIVATE tinyxml2 ZLIB::ZLIB)
@@ -90,6 +90,10 @@ add_library(pkt_renderer SHARED
     renderer/pkt_editor.cpp
     renderer/pkt_scene.cpp
     renderer/pkt_textures.cpp
+    renderer/pkt_scene3d.cpp
+    renderer/pkt_physical_connections.cpp
+    renderer/pkt_gizmos.cpp
+    renderer/pkt_floor.cpp
 )
 target_include_directories(pkt_renderer PUBLIC renderer)
 target_link_libraries(pkt_renderer PUBLIC pkt_sim pkt_reader pkt_project imgui glfw OpenGL::GL)
@@ -163,4 +167,39 @@ endif()
 if(BUILD_TESTING AND XVFB_RUN)
     add_test(NAME import_ui COMMAND "${XVFB_RUN}" -a $<TARGET_FILE:pkt_configuration_ui> --import "${CMAKE_CURRENT_SOURCE_DIR}/4 Campus network design.pkt")
     set_tests_properties(import_ui PROPERTIES TIMEOUT 60)
+endif()
+
+if(BUILD_TESTING AND XVFB_RUN)
+    add_executable(pkt_scene3d_regression tests/cpp_scene3d_regression.cpp)
+    target_link_libraries(pkt_scene3d_regression PRIVATE pkt_renderer)
+    add_test(NAME scene3d_regression COMMAND "${XVFB_RUN}" -a $<TARGET_FILE:pkt_scene3d_regression> "${CMAKE_CURRENT_SOURCE_DIR}")
+    set_tests_properties(scene3d_regression PROPERTIES TIMEOUT 60)
+endif()
+
+if(BUILD_TESTING AND XVFB_RUN)
+    add_executable(pkt_physical_tools tests/cpp_physical_tools.cpp)
+    target_link_libraries(pkt_physical_tools PRIVATE pkt_renderer)
+    add_test(NAME physical_tools COMMAND "${XVFB_RUN}" -a $<TARGET_FILE:pkt_physical_tools>)
+    set_tests_properties(physical_tools PROPERTIES TIMEOUT 60)
+endif()
+
+if(BUILD_TESTING AND XVFB_RUN)
+    add_executable(pkt_rack_connections tests/cpp_rack_connections.cpp)
+    target_link_libraries(pkt_rack_connections PRIVATE pkt_renderer)
+    add_test(NAME rack_connections COMMAND "${XVFB_RUN}" -a $<TARGET_FILE:pkt_rack_connections>)
+    set_tests_properties(rack_connections PROPERTIES TIMEOUT 60)
+endif()
+
+if(BUILD_TESTING AND XVFB_RUN)
+    add_executable(pkt_floor_regression tests/cpp_floor_regression.cpp)
+    target_link_libraries(pkt_floor_regression PRIVATE pkt_renderer)
+    add_test(NAME floor_regression COMMAND "${XVFB_RUN}" -a $<TARGET_FILE:pkt_floor_regression> "${CMAKE_CURRENT_SOURCE_DIR}")
+    set_tests_properties(floor_regression PROPERTIES TIMEOUT 60)
+endif()
+
+if(BUILD_TESTING AND XVFB_RUN)
+    add_executable(pkt_background_browser tests/cpp_background_browser.cpp)
+    target_link_libraries(pkt_background_browser PRIVATE pkt_renderer)
+    add_test(NAME background_browser COMMAND "${XVFB_RUN}" -a $<TARGET_FILE:pkt_background_browser> "${CMAKE_CURRENT_SOURCE_DIR}")
+    set_tests_properties(background_browser PROPERTIES TIMEOUT 60)
 endif()

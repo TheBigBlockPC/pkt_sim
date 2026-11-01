@@ -9,13 +9,15 @@ struct EditorState {
     enum Action { None, New, Open, Quit } pending=None;
     DeviceTemplate device=DeviceTemplate::PC;
     CableKind cable=CableKind::Straight;
-    uint64_t bound_revision=std::numeric_limits<uint64_t>::max(), bound_simulation=0, cache_revision=0;
+    uint64_t bound_revision=std::numeric_limits<uint64_t>::max(), bound_simulation=0, bound_assets=0, cache_revision=0;
     bool fit=true,reload_assets=true;
     std::string selection, title, status="Choose a device to place, or open a network.";
     bool error=false;
     int drag_device=-1, source=-1, target=-1, source_port=-1,target_port=-1;
     bool cable_popup=false,properties=false;
     bool chooser_next=false,save_mode=false,show_all=false,chooser_done=false;
+    enum FilePurpose { Network, CubePNG, FloorPNG, LogicalBackground, PhysicalBackground } file_purpose=Network;
+    std::string file_target;
     bool unsaved_next=false;
     std::string directory,directory_input,filename,replace_path;
     std::map<int,std::vector<ProjectPort>> cached_ports;

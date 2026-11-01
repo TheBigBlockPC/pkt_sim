@@ -69,3 +69,34 @@ overlapping entries and corrupt checksums are rejected. Contents are read in
 memory; paths are never extracted. Compressed and total expanded archive sizes
 are limited to 512 MiB, manifests to 1 MiB, and entry count to 10,000.
 Invalid opens leave the active project untouched.
+
+
+## Physical 3D scene (optional)
+
+`scene/physical.xml` stores physical decoration and equipment transforms separately
+from `network.netsim`. Its root is `<PHYSICAL_SCENE version="1">`. Cube records
+have `id`, `location` (physical node UUID, or `unplaced`), `name` and `texture`.
+Device records use `ref` to join a saved device reference ID. Both record types
+store `x/y/z`, `rx/ry/rz`, and `sx/sy/sz` attributes. Position uses metres with
+Z up; Euler angles use degrees in X, Y, Z order. Scale must be positive.
+Imported network X/Y map to scene X/-Y at 100 network units per metre.
+Rack equipment transforms are local to the rack, so navigating into it retains
+placement. Physical device X/Y and rack-slot mirrors also remain available to
+the 2D view in `network.netsim`.
+
+Cube textures are built-in names (`concrete`, `wood`, `metal`) or PNG entries
+under `assets/textures/`. Custom PNG bytes are bundled in the archive and read
+in memory; original files are unnecessary on reopen. Existing packages without
+a scene entry load an empty scene. Invalid scene data or missing referenced
+textures rejects the open transaction. `.netsim` cannot represent scene data;
+the project API rejects a standalone save that would discard it.
+
+
+Optional `<floor location="physical-node-uuid" texture="wood"/>` records in
+`scene/physical.xml` override the base plane per location. No record means
+`physical`: the resolved 2D physical-view image, with the same dimensions,
+orientation and tiling. Other values are `concrete`, `wood`, `metal`, or an
+archive-relative PNG path under `assets/textures/`. Floor PNG bytes use the same
+bundling and validation rules as cube textures. Missing referenced assets and
+duplicate floor locations reject the open transaction. Floor-only edits also
+require `.ptre`; `.netsim` cannot represent them.

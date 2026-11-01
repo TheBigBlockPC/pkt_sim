@@ -15,6 +15,7 @@
 #include "pkt_sim.h"
 #include "pkt_textures.h"
 #include "pkt_editor_state.h"
+#include "pkt_3d_math.h"
 
 #include <string>
 
@@ -61,13 +62,31 @@ public:
     // test hooks (used by pkt_app --pick-test / --y-orient-test)
     bool device_screen_pos(int dev, double& x, double& y) const;
     void debug_click(double x, double y);
+    void debug_mouse_button(int button, bool pressed);
+    void debug_key(int key);
     void debug_move(double x, double y);
-    void debug_drag(double x0, double y0, double x1, double y1);
+    void debug_drag(double x0, double y0, double x1, double y1, int button = 0);
     // dump the current (unswapped) framebuffer as a 24-bit BMP
     bool grab_frame_bmp(const std::string& path) const;
 
     // views
     bool physical_view() const { return physical_; }
+    bool view_3d() const { return physical_ && view3d_; }
+    void set_3d_view(bool on);
+    bool cube_screen_pos(const std::string& id, double& x, double& y) const;
+    const std::string& selected_cube() const { return cube_selection_; }
+    enum class GizmoMode { Move, Rotate, Scale };
+    void set_gizmo_mode(GizmoMode mode);
+    bool gizmo_handle_screen_pos(int handle, double& x, double& y) const;
+    std::vector<Vec3> debug_wire_path3d(int from, int to) const;
+    bool debug_device_transform3d(int device, Transform3D& transform) const;
+    bool debug_world_screen3d(Vec3 point,double& x,double& y) const { return view_3d() && screen3d(point,x,y); }
+    bool debug_port_anchor3d(int device,const std::string& port,Vec3& anchor) const;
+    size_t wireless_association_count3d() const;
+    void debug_camera3d(const Camera3D& camera) { camera3d_=camera; }
+    bool debug_culling3d() const { return culled_world3d_; }
+    Texture debug_floor_texture3d() const { return floor_texture3d_; }
+    std::array<double,4> floor_bounds3d() const;
     void set_physical_view(bool on);
     void enter_location(int node);
     int location() const { return location_; }
@@ -93,6 +112,8 @@ private:
     void draw_editor_menu();
     void draw_editor_palette();
     void draw_editor_dialogs();
+    void choose_png(EditorState::FilePurpose purpose,const std::string& target);
+    void draw_background_selector();
     void draw_editor_properties();
     void request_editor_action(EditorState::Action action);
     void perform_editor_action();
@@ -108,7 +129,7 @@ private:
     std::vector<DevicePos> pos_, logical_pos_;
     struct Wire { int a=-1,b=-1,sim_link=-1; std::string type,from_port,to_port; };
     std::vector<Wire> wires_;
-    struct Place { int node=-1; DevicePos p; std::string label; };
+    struct Place { int node=-1; DevicePos p; std::string label; bool portal=false; };
     std::vector<Place> places_;
     std::vector<int> device_place_;
     int location_ = -1, cluster_ = 0;
@@ -120,6 +141,8 @@ private:
     std::vector<std::string> asset_diagnostics_;
     Texture scene_texture(const std::string& path);
     void rebuild_view();
+    void add_physical_portals();
+    int physical_container(int device) const;
     void draw_text_gl(double x, double y, const std::string& text, float r=0.85f, float g=0.9f, float b=1.f);
     void draw_packets_gl();
     void advance(Simulator& sim, double dt);
@@ -139,6 +162,64 @@ private:
     int selected_ = -1;
     int hover_ = -1;
     bool physical_ = false;
+    bool view3d_=false, camera_look_=false, camera_pan_=false, camera_orbit_=false;
+    Camera3D camera3d_;
+    std::string cube_selection_;
+    struct Item3D { int device=-1,place=-1; std::string cube; Transform3D transform; Vec3 size; bool portal=false; };
+    std::vector<Item3D> scene_items3d() const;
+    Transform3D device_transform3d(int device, Vec3 size) const;
+    Vec3 rack_origin3d(int device) const;
+    void store_device_transform3d(int device, Transform3D transform);
+    Transform3D constrain_item_transform3d(const Item3D& item,Transform3D transform) const;
+    Vec3 device_size3d(int device) const;
+    std::string scene_location_key() const;
+    void draw_scene3d();
+    void draw_scene3d_tools();
+    void draw_floor_selector3d();
+    Texture material_texture3d(const std::string& name);
+    void draw_floor3d(double extent);
+    Texture floor_texture3d_;
+    bool culled_world3d_=false;
+    void fit_scene3d();
+    void move_camera3d(double dt);
+    bool mouse_button3d(int button,int action,double x,double y);
+    void mouse_move3d(double x,double y);
+    bool screen3d(Vec3 point,double& x,double& y) const;
+    Vec3 ray3d(double x,double y) const;
+    int pick3d(double x,double y) const;
+    bool ground3d(double x,double y,double z,Vec3& hit) const;
+    bool drag3d_=false;
+    Item3D drag_item3d_;
+    Vec3 drag_start3d_;
+    bool rack_body_drag_=false;
+    double rack_drag_parameter_=0;
+    Transform3D rack_drag_original_;
+    Transform3D transform_draft3d_;
+    std::string draft_key3d_, cube_name_draft3d_;
+    uint64_t draft_revision3d_=~uint64_t(0);
+    int rack_slot_draft_=1;
+    struct PortVisual3D { Vec3 center; double width=0,height=0; bool radio=false; };
+    std::vector<PortVisual3D> port_layout3d(int device,Vec3 size) const;
+    bool wireless_wire3d(const Wire& wire) const;
+    bool radio_endpoint3d(const std::vector<Item3D>& items,int device,Vec3& point) const;
+    struct CablePath3D { int wire=-1; std::vector<Vec3> points; };
+    std::vector<CablePath3D> cable_paths3d(const std::vector<Item3D>& items) const;
+    bool cable_endpoint3d(const std::vector<Item3D>& items,int device,const std::string& port,Vec3& anchor,Vec3& outward) const;
+    GizmoMode gizmo_mode_=GizmoMode::Move;
+    bool gizmo_drag_=false,gizmo_snap_=false;
+    int gizmo_axis_=-1;
+    Transform3D gizmo_original_;
+    Vec3 gizmo_pivot_,gizmo_direction_,gizmo_start_hit_;
+    double gizmo_length_=1,gizmo_start_parameter_=0,gizmo_last_angle_=0,gizmo_angle_=0;
+    bool selected_item3d(Item3D& item) const;
+    double gizmo_size3d(Vec3 pivot) const;
+    Vec3 gizmo_direction3d(const Item3D& item,int axis) const;
+    std::vector<Vec3> gizmo_path3d(const Item3D& item,int handle) const;
+    int pick_gizmo3d(double x,double y) const;
+    bool begin_gizmo3d(int handle,double x,double y);
+    void drag_gizmo3d(double x,double y);
+    void draw_gizmo3d();
+    void draw_gizmo_toolbar3d();
 
     Mode mode_ = Mode::FullSpeed;
 
