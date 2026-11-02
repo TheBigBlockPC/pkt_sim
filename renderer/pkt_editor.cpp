@@ -26,7 +26,7 @@ void PktRenderer::set_project(NetworkProject& project){
 }
 void PktRenderer::sync_project(Simulator& sim) {
     if(!project_)return;
-    std::string title="pkt_sim - "+project_->name()+(project_->dirty()?" *":"")+" - "+(project_->path().empty()?"New project":project_->path());
+    std::string title="pkt_sim - "+project_->name()+(project_->dirty()?" *":"")+" - "+(project_->is_example()?"Example copy":project_->path().empty()?"New project":project_->path());
     if(title!=editor_.title){glfwSetWindowTitle(win_,title.c_str());editor_.title=title;}
     if(editor_.bound_revision==project_->revision())return;
     std::string selection=editor_.selection;
@@ -39,8 +39,9 @@ void PktRenderer::sync_project(Simulator& sim) {
     auto camera=camera3d_;auto cube_selection=cube_selection_;
     auto flights=std::move(flights_);size_t seen=seen_events_;uint64_t generation=seen_generation_;
     if(reset){editor_.source=editor_.target=-1;sim.build_from(project_->snapshot());sim.start_dhcp_clients();}
-    if(editor_.fit){physical_=false;cube_selection_.clear();draft_key3d_.clear();}
+    if(editor_.fit){set_3d_view(false);physical_=false;cube_selection_.clear();draft_key3d_.clear();editor_.terminal_inputs.clear();editor_.terminal_outputs.clear();}
     set_scene(sim.net(),project_->snapshot(),project_->asset_source(),editor_.reload_assets || editor_.bound_assets!=project_->asset_revision());
+    if(editor_.fit && project_->is_example() && project_example(project_->example_id()).physical_3d)set_3d_view(true);
     if(!editor_.fit) {
         if(physical && (location==-2 || (location>=0 && location<int(snap_->physical.nodes.size()))))enter_location(location);
         else if(!physical && cluster>=0 && cluster<int(snap_->clusters.size()))enter_cluster(cluster);
@@ -57,14 +58,26 @@ const std::vector<ProjectPort>& PktRenderer::editor_ports(int dev) {
     auto i=editor_.cached_ports.find(dev);if(i==editor_.cached_ports.end())i=editor_.cached_ports.emplace(dev,project_->ports(dev)).first;
     return i->second;
 }
-void PktRenderer::set_place_tool(DeviceTemplate type){editor_.tool=EditorState::Place;editor_.device=type;editor_.source=-1;editor_message("Click the canvas to place a "+std::string(device_template_name(type))+". Esc cancels.");}
+void PktRenderer::set_place_tool(DeviceTemplate type){editor_.descriptor_id.clear();editor_.tool=EditorState::Place;editor_.device=type;editor_.source=-1;editor_message("Click the canvas to place a "+std::string(device_template_name(type))+". Esc cancels.");}
+void PktRenderer::set_place_device(const std::string& id){
+    auto found=std::find_if(device_catalog_.devices.begin(),device_catalog_.devices.end(),[&](const auto& d){return d->id==id;});
+    if(found==device_catalog_.devices.end()){editor_message("Device is not available in the catalog",true);return;}
+    editor_.tool=EditorState::Place;editor_.descriptor_id=id;editor_.source=-1;
+    editor_message("Click the canvas to place "+(*found)->model+". Esc cancels.");
+}
 void PktRenderer::set_cable_tool(CableKind type){editor_.tool=EditorState::Connect;editor_.cable=type;editor_.source=editor_.target=-1;editor_message("Connect: click the first device, then the second. Esc cancels.");}
 void PktRenderer::editor_click(double x,double y) {
     try {
         if(editor_.tool==EditorState::Place) {
             double wx,wy;to_world(x,y,wx,wy);std::string cluster="root";
             if(!snap_->clusters.empty())cluster=snap_->clusters[cluster_].id;
-            int dev=project_->add_device(editor_.device,wx,wy,cluster,physical_?location_:-1);
+            int dev=-1;
+            if(editor_.descriptor_id.empty())dev=project_->add_device(editor_.device,wx,wy,cluster,physical_?location_:-1);
+            else {
+                auto found=std::find_if(device_catalog_.devices.begin(),device_catalog_.devices.end(),[&](const auto& d){return d->id==editor_.descriptor_id;});
+                if(found==device_catalog_.devices.end())throw std::runtime_error("Device is no longer available");
+                dev=project_->add_device(*found,wx,wy,cluster,physical_?location_:-1);
+            }
             editor_.selection=project_->snapshot().devices[dev].ref_id;
             editor_message("Device added. Place another, or press Esc to select and drag.");
         }else if(editor_.tool==EditorState::Connect) {
@@ -85,6 +98,7 @@ void PktRenderer::choose_file(bool save) {
     editor_.filename=save?(project_->path().empty()?"network.ptre":fs::path(project_->path()).stem().string()+(ext==".netsim" && !scene_data?".netsim":".ptre")):"";
     editor_.replace_path.clear();
 }
+void PktRenderer::choose_example(){editor_.examples_next=true;}
 void PktRenderer::choose_png(EditorState::FilePurpose purpose,const std::string& target) {
     editor_.file_purpose=purpose;editor_.file_target=target;
     editor_.save_mode=false;editor_.show_all=false;editor_.error=false;
@@ -109,7 +123,7 @@ void PktRenderer::draw_background_selector() {
             path=snap_->logical_background;tiled=snap_->logical_background_tiled;
             ImGui::TextUnformatted("Logical workspace background");has_image=!path.empty() || !snap_->logical_background_bytes.empty();
         }
-        ImGui::TextDisabled("%s",path.empty()?(has_image?"Embedded image":"No image"):fs::path(path).filename().c_str());
+        ImGui::TextDisabled("%s",path.empty()?(has_image?"Embedded image":"No image"):fs::path(path).filename().string().c_str());
         if(ImGui::Button("Choose PNG...")) {
             choose_png(physical_?EditorState::PhysicalBackground:EditorState::LogicalBackground,target);ImGui::CloseCurrentPopup();
         }
@@ -130,6 +144,13 @@ void PktRenderer::perform_editor_action() {
     if(action==EditorState::New){project_->create();editor_.fit=editor_.reload_assets=true;editor_.tool=EditorState::Select;editor_.properties=false;editor_message("New network. Add devices from the palette.");}
     else if(action==EditorState::Open)choose_file(false);
     else if(action==EditorState::Quit)glfwSetWindowShouldClose(win_,true);
+    else if(action==EditorState::Example) {
+        try {
+            project_->load_example(editor_.selected_example,device_catalog_);editor_.fit=editor_.reload_assets=true;
+            editor_.tool=EditorState::Select;editor_.properties=false;editor_.selection.clear();
+            editor_message(project_example(project_->example_id()).steps.front());
+        }catch(const std::exception& error){editor_message(error.what(),true);}
+    }
 }
 void PktRenderer::finish_editor_save(const std::string& path) {
     project_->save(path);editor_.chooser_done=true;editor_message("Saved "+project_->path());perform_editor_action();
@@ -147,6 +168,7 @@ void PktRenderer::draw_editor_menu() {
     if(ImGui::BeginPopup("##file-menu")) {
         if(ImGui::MenuItem("New network","Ctrl+N"))request_editor_action(EditorState::New);
         if(ImGui::MenuItem("Open / Import...","Ctrl+O"))request_editor_action(EditorState::Open);
+        if(ImGui::MenuItem("Load example..."))choose_example();
         if(ImGui::MenuItem("Save","Ctrl+S"))save_editor_project();
         if(ImGui::MenuItem("Save as...","Ctrl+Shift+S"))choose_file(true);
         ImGui::Separator();if(ImGui::MenuItem("Quit"))request_editor_action(EditorState::Quit);
@@ -161,12 +183,22 @@ void PktRenderer::draw_editor_menu() {
         if(ImGui::MenuItem("Delete selected device","Delete",false,selected_>=0))project_->remove_device(selected_);
         ImGui::EndPopup();
     }
+    ImGui::SameLine();if(ImGui::Button("Examples..."))choose_example();
 }
 void PktRenderer::draw_editor_palette() {
+    if(project_->is_example()) {
+        const auto& example=project_example(project_->example_id());
+        ImGui::SeparatorText("Example copy");ImGui::TextWrapped("%s",example.title.c_str());
+        ImGui::TextWrapped("Edit freely. Save to your own file; reloading restores the original example.");
+        for(const auto& step:example.steps){ImGui::Bullet();ImGui::SameLine();ImGui::TextWrapped("%s",step.c_str());}
+        if(ImGui::Button("Save example copy...",{-1,0}))choose_file(true);
+        if(ImGui::Button("Load another example...",{-1,0}))choose_example();
+        ImGui::Separator();
+    }
     if(!ImGui::CollapsingHeader("Create & connect",ImGuiTreeNodeFlags_DefaultOpen))return;
     for(int i=0;i<6;++i){ImGui::PushID(i);if(ImGui::Button(device_template_name(DeviceTemplate(i)),{98,23}))set_place_tool(DeviceTemplate(i));if(i%2==0)ImGui::SameLine();ImGui::PopID();}
-    int cable=int(editor_.cable);const char* cables[]={"Copper straight-through","Copper crossover","Fiber","Serial DCE","Serial DTE","Console"};
-    ImGui::SetNextItemWidth(-1);if(ImGui::Combo("##cable-type",&cable,cables,6)){editor_.cable=CableKind(cable);if(editor_.tool==EditorState::Connect)set_cable_tool(editor_.cable);}
+    int cable=int(editor_.cable);const char* cables[]={"Copper straight-through","Copper crossover","Fiber","Serial DCE","Serial DTE","Console","Coaxial"};
+    ImGui::SetNextItemWidth(-1);if(ImGui::Combo("##cable-type",&cable,cables,7)){editor_.cable=CableKind(cable);if(editor_.tool==EditorState::Connect)set_cable_tool(editor_.cable);}
     if(ImGui::Button("Connect",{98,23}))set_cable_tool(editor_.cable);
     ImGui::SameLine();
     if(ImGui::Button("Select / move",{98,23})){editor_.tool=EditorState::Select;editor_.source=-1;editor_message("Drag a device to move it. Drag empty canvas to pan.");}
@@ -175,6 +207,20 @@ void PktRenderer::draw_editor_palette() {
     ImGui::SameLine();
     if(ImGui::Button("Delete",{98,23})){project_->remove_device(selected_);editor_.properties=false;}
     ImGui::EndDisabled();
+    std::string catalog_label="Device catalog...";
+    for(const auto& device:device_catalog_.devices)if(device->id==editor_.descriptor_id)catalog_label=device->model;
+    ImGui::SetNextItemWidth(-1);
+    if(ImGui::BeginCombo("##device-catalog",catalog_label.c_str())) {
+        for(const auto& device:device_catalog_.devices) {
+            if(ImGui::Selectable(device->model.c_str(),editor_.descriptor_id==device->id))set_place_device(device->id);
+            ImGui::SetItemTooltip("%s",device->description.c_str());
+        }
+        ImGui::EndCombo();
+    }
+    if(!device_catalog_.diagnostics.empty() && ImGui::TreeNode("Device catalog warnings")) {
+        for(const auto& warning:device_catalog_.diagnostics)ImGui::TextWrapped("%s",warning.c_str());
+        ImGui::TreePop();
+    }
     if(ImGui::TreeNode("Cables")) {
         for(size_t i=0;i<project_->snapshot().links.size();++i) {
             const auto& l=project_->snapshot().links[i];ImGui::PushID(int(i));
@@ -209,6 +255,9 @@ void PktRenderer::draw_editor_properties() {
     ImGui::Text("%s  |  %s",d.name.c_str(),d.model.c_str());
     ImGui::TextDisabled("Apply settings to restart traffic. Ctrl+S saves the project.");
     if(ImGui::BeginTabBar("Configuration tabs")) {
+        if(d.descriptor && ImGui::BeginTabItem("Device")) {
+            draw_descriptor_ui(d);ImGui::EndTabItem();
+        }
         if(ImGui::BeginTabItem("General")) {
             ImGui::InputText("Name",&editor_.device_name);ImGui::Checkbox("Powered on",&editor_.powered);
             ImGui::InputText("Wireless SSID",&editor_.ssid);
@@ -245,7 +294,7 @@ void PktRenderer::draw_editor_properties() {
             }
             if(!ports.empty()) {
                 ImGui::SeparatorText(editor_.port.name.c_str());
-                bool management=editor_.port.kind=="eConsole" || editor_.port.kind=="eRS232";
+                bool management=editor_.port.kind=="eConsole" || editor_.port.kind=="eRS232" || editor_.port.kind=="eAuxiliary" || editor_.port.kind=="eUSB";
                 bool up=editor_.port.power!="false" && editor_.port.power!="0";
                 if(ImGui::Checkbox("Port enabled",&up))editor_.port.power=up?"true":"false";
                 ImGui::BeginDisabled(management);
@@ -354,6 +403,21 @@ void PktRenderer::draw_editor_properties() {
     ImGui::End();
 }
 void PktRenderer::draw_editor_dialogs() {
+    if(editor_.examples_next){ImGui::OpenPopup("Built-in examples");editor_.examples_next=false;}
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(),ImGuiCond_Appearing,{.5f,.5f});
+    ImGui::SetNextWindowSize({630,0},ImGuiCond_Appearing);
+    if(ImGui::BeginPopupModal("Built-in examples",nullptr,ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::TextWrapped("Load a fresh, editable copy generated in memory. Experiment freely and save to your own file. Reloading always restores the original example.");
+        ImGui::Separator();
+        for(const auto& example:project_examples())if(ImGui::Selectable(example.title.c_str(),editor_.selected_example==example.id))editor_.selected_example=example.id;
+        const auto& selected=project_example(editor_.selected_example);
+        ImGui::Separator();ImGui::TextWrapped("%s",selected.description.c_str());
+        for(const auto& step:selected.steps){ImGui::Bullet();ImGui::SameLine();ImGui::TextWrapped("%s",step.c_str());}
+        ImGui::Separator();
+        if(ImGui::Button("Load example",{140,0})){ImGui::CloseCurrentPopup();request_editor_action(EditorState::Example);}
+        ImGui::SameLine();if(ImGui::Button("Cancel",{100,0}))ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
     if(editor_.unsaved_next){ImGui::OpenPopup("Unsaved changes");editor_.unsaved_next=false;}
     ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(),ImGuiCond_Appearing,{.5f,.5f});
     if(ImGui::BeginPopupModal("Unsaved changes",nullptr,ImGuiWindowFlags_AlwaysAutoResize)) {

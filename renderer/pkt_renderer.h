@@ -43,7 +43,12 @@ public:
     void set_scene(const SimNetwork& net, const Snapshot& snap, const std::string& source = "", bool reload_assets = true);
     void set_project(NetworkProject& project);
     void choose_file(bool save = false);
+    void choose_example();
     void set_place_tool(DeviceTemplate type);
+    void set_place_device(const std::string& descriptor_id);
+    const DeviceCatalog& device_catalog() const { return device_catalog_; }
+    bool debug_descriptor_control(const std::string& id,double& x,double& y) const;
+    std::string debug_descriptor_output(const std::string& id) const;
     void set_cable_tool(CableKind type);
 
     // Simulation pacing (spec task 5).
@@ -108,6 +113,10 @@ private:
 
     NetworkProject* project_=nullptr;
     EditorState editor_;
+    DeviceCatalog device_catalog_;
+    std::map<std::string,std::array<double,4>> descriptor_control_rects_;
+    void draw_descriptor_ui(const Device& device);
+    Texture descriptor_texture(const DeviceDescriptor& descriptor,const std::string& path);
     void sync_project(Simulator& sim);
     void draw_editor_menu();
     void draw_editor_palette();
@@ -198,7 +207,7 @@ private:
     std::string draft_key3d_, cube_name_draft3d_;
     uint64_t draft_revision3d_=~uint64_t(0);
     int rack_slot_draft_=1;
-    struct PortVisual3D { Vec3 center; double width=0,height=0; bool radio=false; };
+    struct PortVisual3D { Vec3 center; double width=0,height=0; bool radio=false; Vec3 outward{0,-1,0}; };
     std::vector<PortVisual3D> port_layout3d(int device,Vec3 size) const;
     bool wireless_wire3d(const Wire& wire) const;
     bool radio_endpoint3d(const std::vector<Item3D>& items,int device,Vec3& point) const;

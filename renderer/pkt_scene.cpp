@@ -288,6 +288,7 @@ void PktRenderer::draw_scene_gl() {
         bool selected=i==selected_,hover=i==hover_;
         if(selected || hover){glColor4f(selected?1:.5f,selected?.8f:.75f,.4f,.9f);glBegin(GL_LINE_LOOP);glVertex2d(x-27,y-22);glVertex2d(x+27,y-22);glVertex2d(x+27,y+22);glVertex2d(x-27,y+22);glEnd();}
         auto custom=scene_texture(physical_?snap_->devices[i].physical_icon:snap_->devices[i].logical_icon);
+        if(snap_->devices[i].descriptor)custom=descriptor_texture(*snap_->devices[i].descriptor,snap_->devices[i].descriptor->icon);
         auto t=custom.id?custom:textures_.get(asset_dir_+"/icons/"+generic(net_->devices[i])+".png");
         image_quad(t,x-24,y-18,48,32);
         const auto& name=net_->devices[i].name;double tw=ImGui::CalcTextSize(name.c_str()).x;

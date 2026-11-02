@@ -1,4 +1,29 @@
-# Embedded-image sample
+# Sample networks and test fixtures
+
+## Native examples
+
+The app's **Examples...** button uses procedural generators in
+`project/pkt_examples.cpp`, not the files below. The five built-in projects are
+read-only and can be saved as editable copies; see [Examples](../doc/examples.md).
+The versioned files here remain legacy regression fixtures and manual samples.
+
+- `basic-lan.netsim`: a small editable LAN for the simulator and package tests.
+- `network-configured.netsim`: a network with saved device configurations.
+
+These native examples are versioned. Open them with `build/bin/pkt_app` or the
+Windows `pkt_app.exe`.
+
+## Local Packet Tracer fixtures
+
+Packet Tracer files and personal `.ptre` / `.netsim` saves are ignored. Some
+regressions use these optional files at the repository root:
+`enterprise-network.pkt`, `4 Campus network design.pkt`,
+`4 Campus network design2.pkt`, and `ptre_test.pkt`.
+Keep their original filenames to run the fixture checks. C++ tests report missing
+optional imports as skipped and still run their synthetic checks. The Python
+reader parity script requires `enterprise-network.pkt` for its known hash vector.
+
+## Embedded-image sample
 
 `smart-home.pkt` is the unmodified **5.1.1.2 Smart_Home_Network.pkt** from
 [paulinobermudez/Introduction-to-Packet-Tracer](https://github.com/paulinobermudez/Introduction-to-Packet-Tracer/blob/master/documentos/5.1.1.2%20Smart_Home_Network.pkt).

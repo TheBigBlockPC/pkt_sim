@@ -62,6 +62,10 @@ the project model enforces the same rules for numeric edits and saved overrides.
 The generic rack has 42 units, each 44.45 mm high, numbered from the top. Network
 chassis occupy 2U and generic host/server chassis 5U. Placement respects their
 whole height, avoids occupied units, and rejects additions to a full rack.
+Catalog devices use their declared chassis dimensions and rack units (the
+bundled 2960 models occupy 1U, and the 1941/2911 occupy 2U). Desktop modems
+cannot be placed on rack rails. Front/rear artwork and socket anchors come from
+the package hardware definition; rear connectors face away from the front panel.
 Legacy detached transforms are normalized on load. Room view and rack view use
 the same slot placement; Undo/Redo and package saves preserve it.
 

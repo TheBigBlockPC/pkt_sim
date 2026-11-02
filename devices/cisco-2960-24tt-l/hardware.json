@@ -1,0 +1,535 @@
+{
+  "physical": {
+    "mount": "rack",
+    "rack_units": 1,
+    "dimensions_mm": {
+      "width": 444.5,
+      "height": 43.9,
+      "depth": 236.2
+    },
+    "panels": {
+      "front": "assets/front.svg",
+      "rear": "assets/rear.svg"
+    },
+    "geometry_notes": "Original schematic artwork; normalized port positions are approximate, not measured mechanical drawings. Only listed fixed network and serial-management connectors are modeled; power sockets, storage USB and expansion modules are omitted."
+  },
+  "specifications": {
+    "mac_table_entries": 8000,
+    "switching_capacity_gbps": 16,
+    "dram_mb": 64,
+    "flash_mb": 32,
+    "poe": false
+  },
+  "ports": [
+    {
+      "id": "FastEthernet0/1",
+      "medium": "ethernet",
+      "connector": "rj45",
+      "role": "lan",
+      "position": {
+        "panel": "front",
+        "u": 0.12,
+        "v": 0.45
+      },
+      "capabilities": {
+        "speeds_mbps": [
+          10,
+          100
+        ],
+        "auto_negotiation": true,
+        "poe": false
+      }
+    },
+    {
+      "id": "FastEthernet0/2",
+      "medium": "ethernet",
+      "connector": "rj45",
+      "role": "lan",
+      "position": {
+        "panel": "front",
+        "u": 0.12,
+        "v": 0.73
+      },
+      "capabilities": {
+        "speeds_mbps": [
+          10,
+          100
+        ],
+        "auto_negotiation": true,
+        "poe": false
+      }
+    },
+    {
+      "id": "FastEthernet0/3",
+      "medium": "ethernet",
+      "connector": "rj45",
+      "role": "lan",
+      "position": {
+        "panel": "front",
+        "u": 0.17909,
+        "v": 0.45
+      },
+      "capabilities": {
+        "speeds_mbps": [
+          10,
+          100
+        ],
+        "auto_negotiation": true,
+        "poe": false
+      }
+    },
+    {
+      "id": "FastEthernet0/4",
+      "medium": "ethernet",
+      "connector": "rj45",
+      "role": "lan",
+      "position": {
+        "panel": "front",
+        "u": 0.17909,
+        "v": 0.73
+      },
+      "capabilities": {
+        "speeds_mbps": [
+          10,
+          100
+        ],
+        "auto_negotiation": true,
+        "poe": false
+      }
+    },
+    {
+      "id": "FastEthernet0/5",
+      "medium": "ethernet",
+      "connector": "rj45",
+      "role": "lan",
+      "position": {
+        "panel": "front",
+        "u": 0.23818,
+        "v": 0.45
+      },
+      "capabilities": {
+        "speeds_mbps": [
+          10,
+          100
+        ],
+        "auto_negotiation": true,
+        "poe": false
+      }
+    },
+    {
+      "id": "FastEthernet0/6",
+      "medium": "ethernet",
+      "connector": "rj45",
+      "role": "lan",
+      "position": {
+        "panel": "front",
+        "u": 0.23818,
+        "v": 0.73
+      },
+      "capabilities": {
+        "speeds_mbps": [
+          10,
+          100
+        ],
+        "auto_negotiation": true,
+        "poe": false
+      }
+    },
+    {
+      "id": "FastEthernet0/7",
+      "medium": "ethernet",
+      "connector": "rj45",
+      "role": "lan",
+      "position": {
+        "panel": "front",
+        "u": 0.29727,
+        "v": 0.45
+      },
+      "capabilities": {
+        "speeds_mbps": [
+          10,
+          100
+        ],
+        "auto_negotiation": true,
+        "poe": false
+      }
+    },
+    {
+      "id": "FastEthernet0/8",
+      "medium": "ethernet",
+      "connector": "rj45",
+      "role": "lan",
+      "position": {
+        "panel": "front",
+        "u": 0.29727,
+        "v": 0.73
+      },
+      "capabilities": {
+        "speeds_mbps": [
+          10,
+          100
+        ],
+        "auto_negotiation": true,
+        "poe": false
+      }
+    },
+    {
+      "id": "FastEthernet0/9",
+      "medium": "ethernet",
+      "connector": "rj45",
+      "role": "lan",
+      "position": {
+        "panel": "front",
+        "u": 0.35636,
+        "v": 0.45
+      },
+      "capabilities": {
+        "speeds_mbps": [
+          10,
+          100
+        ],
+        "auto_negotiation": true,
+        "poe": false
+      }
+    },
+    {
+      "id": "FastEthernet0/10",
+      "medium": "ethernet",
+      "connector": "rj45",
+      "role": "lan",
+      "position": {
+        "panel": "front",
+        "u": 0.35636,
+        "v": 0.73
+      },
+      "capabilities": {
+        "speeds_mbps": [
+          10,
+          100
+        ],
+        "auto_negotiation": true,
+        "poe": false
+      }
+    },
+    {
+      "id": "FastEthernet0/11",
+      "medium": "ethernet",
+      "connector": "rj45",
+      "role": "lan",
+      "position": {
+        "panel": "front",
+        "u": 0.41545,
+        "v": 0.45
+      },
+      "capabilities": {
+        "speeds_mbps": [
+          10,
+          100
+        ],
+        "auto_negotiation": true,
+        "poe": false
+      }
+    },
+    {
+      "id": "FastEthernet0/12",
+      "medium": "ethernet",
+      "connector": "rj45",
+      "role": "lan",
+      "position": {
+        "panel": "front",
+        "u": 0.41545,
+        "v": 0.73
+      },
+      "capabilities": {
+        "speeds_mbps": [
+          10,
+          100
+        ],
+        "auto_negotiation": true,
+        "poe": false
+      }
+    },
+    {
+      "id": "FastEthernet0/13",
+      "medium": "ethernet",
+      "connector": "rj45",
+      "role": "lan",
+      "position": {
+        "panel": "front",
+        "u": 0.47455,
+        "v": 0.45
+      },
+      "capabilities": {
+        "speeds_mbps": [
+          10,
+          100
+        ],
+        "auto_negotiation": true,
+        "poe": false
+      }
+    },
+    {
+      "id": "FastEthernet0/14",
+      "medium": "ethernet",
+      "connector": "rj45",
+      "role": "lan",
+      "position": {
+        "panel": "front",
+        "u": 0.47455,
+        "v": 0.73
+      },
+      "capabilities": {
+        "speeds_mbps": [
+          10,
+          100
+        ],
+        "auto_negotiation": true,
+        "poe": false
+      }
+    },
+    {
+      "id": "FastEthernet0/15",
+      "medium": "ethernet",
+      "connector": "rj45",
+      "role": "lan",
+      "position": {
+        "panel": "front",
+        "u": 0.53364,
+        "v": 0.45
+      },
+      "capabilities": {
+        "speeds_mbps": [
+          10,
+          100
+        ],
+        "auto_negotiation": true,
+        "poe": false
+      }
+    },
+    {
+      "id": "FastEthernet0/16",
+      "medium": "ethernet",
+      "connector": "rj45",
+      "role": "lan",
+      "position": {
+        "panel": "front",
+        "u": 0.53364,
+        "v": 0.73
+      },
+      "capabilities": {
+        "speeds_mbps": [
+          10,
+          100
+        ],
+        "auto_negotiation": true,
+        "poe": false
+      }
+    },
+    {
+      "id": "FastEthernet0/17",
+      "medium": "ethernet",
+      "connector": "rj45",
+      "role": "lan",
+      "position": {
+        "panel": "front",
+        "u": 0.59273,
+        "v": 0.45
+      },
+      "capabilities": {
+        "speeds_mbps": [
+          10,
+          100
+        ],
+        "auto_negotiation": true,
+        "poe": false
+      }
+    },
+    {
+      "id": "FastEthernet0/18",
+      "medium": "ethernet",
+      "connector": "rj45",
+      "role": "lan",
+      "position": {
+        "panel": "front",
+        "u": 0.59273,
+        "v": 0.73
+      },
+      "capabilities": {
+        "speeds_mbps": [
+          10,
+          100
+        ],
+        "auto_negotiation": true,
+        "poe": false
+      }
+    },
+    {
+      "id": "FastEthernet0/19",
+      "medium": "ethernet",
+      "connector": "rj45",
+      "role": "lan",
+      "position": {
+        "panel": "front",
+        "u": 0.65182,
+        "v": 0.45
+      },
+      "capabilities": {
+        "speeds_mbps": [
+          10,
+          100
+        ],
+        "auto_negotiation": true,
+        "poe": false
+      }
+    },
+    {
+      "id": "FastEthernet0/20",
+      "medium": "ethernet",
+      "connector": "rj45",
+      "role": "lan",
+      "position": {
+        "panel": "front",
+        "u": 0.65182,
+        "v": 0.73
+      },
+      "capabilities": {
+        "speeds_mbps": [
+          10,
+          100
+        ],
+        "auto_negotiation": true,
+        "poe": false
+      }
+    },
+    {
+      "id": "FastEthernet0/21",
+      "medium": "ethernet",
+      "connector": "rj45",
+      "role": "lan",
+      "position": {
+        "panel": "front",
+        "u": 0.71091,
+        "v": 0.45
+      },
+      "capabilities": {
+        "speeds_mbps": [
+          10,
+          100
+        ],
+        "auto_negotiation": true,
+        "poe": false
+      }
+    },
+    {
+      "id": "FastEthernet0/22",
+      "medium": "ethernet",
+      "connector": "rj45",
+      "role": "lan",
+      "position": {
+        "panel": "front",
+        "u": 0.71091,
+        "v": 0.73
+      },
+      "capabilities": {
+        "speeds_mbps": [
+          10,
+          100
+        ],
+        "auto_negotiation": true,
+        "poe": false
+      }
+    },
+    {
+      "id": "FastEthernet0/23",
+      "medium": "ethernet",
+      "connector": "rj45",
+      "role": "lan",
+      "position": {
+        "panel": "front",
+        "u": 0.77,
+        "v": 0.45
+      },
+      "capabilities": {
+        "speeds_mbps": [
+          10,
+          100
+        ],
+        "auto_negotiation": true,
+        "poe": false
+      }
+    },
+    {
+      "id": "FastEthernet0/24",
+      "medium": "ethernet",
+      "connector": "rj45",
+      "role": "lan",
+      "position": {
+        "panel": "front",
+        "u": 0.77,
+        "v": 0.73
+      },
+      "capabilities": {
+        "speeds_mbps": [
+          10,
+          100
+        ],
+        "auto_negotiation": true,
+        "poe": false
+      }
+    },
+    {
+      "id": "GigabitEthernet0/1",
+      "medium": "ethernet",
+      "connector": "rj45",
+      "role": "uplink",
+      "position": {
+        "panel": "front",
+        "u": 0.87,
+        "v": 0.59
+      },
+      "capabilities": {
+        "speeds_mbps": [
+          10,
+          100,
+          1000
+        ],
+        "auto_negotiation": true,
+        "poe": false
+      }
+    },
+    {
+      "id": "GigabitEthernet0/2",
+      "medium": "ethernet",
+      "connector": "rj45",
+      "role": "uplink",
+      "position": {
+        "panel": "front",
+        "u": 0.93,
+        "v": 0.59
+      },
+      "capabilities": {
+        "speeds_mbps": [
+          10,
+          100,
+          1000
+        ],
+        "auto_negotiation": true,
+        "poe": false
+      }
+    },
+    {
+      "id": "Console",
+      "medium": "serial",
+      "connector": "rj45",
+      "role": "console",
+      "position": {
+        "panel": "rear",
+        "u": 0.16,
+        "v": 0.6
+      },
+      "capabilities": {
+        "max_baud": 115200
+      }
+    }
+  ]
+}

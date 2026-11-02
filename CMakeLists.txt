@@ -1,5 +1,5 @@
-cmake_minimum_required(VERSION 3.16)
-project(pkt_sim CXX)
+cmake_minimum_required(VERSION 3.18)
+project(pkt_sim C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -7,13 +7,63 @@ if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Release)
 endif()
 
+if(WIN32)
+    # Export the C++ engine interfaces as well as the reader's C ABI.
+    set(CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS ON)
+    add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0601)
+endif()
+if(MSVC)
+    add_compile_options(/utf-8)
+endif()
+function(pkt_enable_warnings target)
+    if(MSVC)
+        target_compile_options(${target} PRIVATE /W4)
+    else()
+        target_compile_options(${target} PRIVATE -Wall -Wextra)
+    endif()
+endfunction()
+
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
 
 find_package(ZLIB REQUIRED)
+find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
+
+# Package the editable catalog on every build so removed devices cannot leave
+# stale archives. The target is also a dependency of direct pkt_app builds.
+set(PKT_DEVICE_ASSET_DIR "${CMAKE_BINARY_DIR}/bin/assets/devices")
+file(GLOB _device_sources CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/devices/*/manifest.json")
+set(PKT_DEVICE_PACKAGES)
+foreach(manifest IN LISTS _device_sources)
+    get_filename_component(directory "${manifest}" DIRECTORY)
+    get_filename_component(identifier "${directory}" NAME)
+    list(APPEND PKT_DEVICE_PACKAGES "${PKT_DEVICE_ASSET_DIR}/${identifier}.ptdev")
+endforeach()
+add_custom_target(pkt_device_assets ALL
+    COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/package_devices.py"
+        --output "${PKT_DEVICE_ASSET_DIR}" --prune
+    BYPRODUCTS ${PKT_DEVICE_PACKAGES}
+    COMMENT "Validating and packaging device assets" VERBATIM)
+
+# Lua is built in: portable releases never depend on a host Lua installation.
+file(GLOB _lua_core CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/third_party/lua/*.c")
+list(FILTER _lua_core EXCLUDE REGEX "/(liolib|loslib|loadlib|linit|ldblib)\\.c$")
+add_library(pkt_lua STATIC ${_lua_core})
+set_target_properties(pkt_lua PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(pkt_lua PUBLIC third_party/lua)
+if(UNIX)
+    target_link_libraries(pkt_lua PUBLIC m)
+endif()
 
 # ------------------------------------------------------------------ tinyxml2
-add_library(tinyxml2 STATIC third_party/tinyxml2/tinyxml2.cpp)
+if(WIN32)
+    # Both the reader and project engine use XML. Share one Windows DLL so its
+    # exported symbols are never linked a second time from a static archive.
+    add_library(tinyxml2 SHARED third_party/tinyxml2/tinyxml2.cpp)
+    target_compile_definitions(tinyxml2 PRIVATE TINYXML2_EXPORT INTERFACE TINYXML2_IMPORT)
+else()
+    add_library(tinyxml2 STATIC third_party/tinyxml2/tinyxml2.cpp)
+endif()
 target_include_directories(tinyxml2 PUBLIC third_party/tinyxml2)
 set_target_properties(tinyxml2 PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
@@ -26,7 +76,7 @@ add_library(pkt_reader SHARED
 )
 target_include_directories(pkt_reader PUBLIC reader)
 target_link_libraries(pkt_reader PRIVATE tinyxml2 ZLIB::ZLIB ${CMAKE_DL_LIBS})
-target_compile_options(pkt_reader PRIVATE -Wall -Wextra)
+pkt_enable_warnings(pkt_reader)
 
 # -------------------------------------------------------------- pkt_inspect
 add_executable(pkt_inspect app/pkt_inspect.cpp)
@@ -42,31 +92,21 @@ add_library(pkt_sim SHARED
 )
 target_include_directories(pkt_sim PUBLIC sim reader)
 target_link_libraries(pkt_sim PUBLIC pkt_reader)
-target_compile_options(pkt_sim PRIVATE -Wall -Wextra)
+pkt_enable_warnings(pkt_sim)
 
 # --------------------------------------------------------- pkt_sim_test
 add_executable(pkt_sim_test app/pkt_sim_test.cpp)
 target_link_libraries(pkt_sim_test PRIVATE pkt_sim pkt_reader)
 
-include(CTest)
-if(BUILD_TESTING)
-    add_executable(pkt_sim_regression tests/cpp_sim_regression.cpp)
-    target_link_libraries(pkt_sim_regression PRIVATE pkt_sim pkt_reader)
-    add_test(NAME sim_regression COMMAND pkt_sim_regression)
-    foreach(fixture "enterprise-network.pkt" "4 Campus network design.pkt" "4 Campus network design2.pkt" "ptre_test.pkt")
-        if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${fixture}")
-            string(MAKE_C_IDENTIFIER "sim_${fixture}" fixture_test_name)
-            add_test(NAME "${fixture_test_name}" COMMAND pkt_sim_test "${CMAKE_CURRENT_SOURCE_DIR}/${fixture}")
-        endif()
-    endforeach()
-endif()
-
 # --------------------------------------------------------- native projects
-add_library(pkt_project STATIC project/pkt_project.cpp project/pkt_project_format.cpp project/pkt_configuration.cpp project/pkt_ptre.cpp project/pkt_zip.cpp project/pkt_scene_data.cpp project/pkt_rack.cpp)
+add_library(pkt_project STATIC project/pkt_project.cpp project/pkt_project_format.cpp project/pkt_configuration.cpp project/pkt_ptre.cpp project/pkt_zip.cpp project/pkt_scene_data.cpp project/pkt_rack.cpp project/pkt_device_descriptor.cpp project/pkt_examples.cpp)
 set_target_properties(pkt_project PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(pkt_project PUBLIC project)
-target_link_libraries(pkt_project PUBLIC pkt_reader pkt_sim PRIVATE tinyxml2 ZLIB::ZLIB)
-target_compile_options(pkt_project PRIVATE -Wall -Wextra)
+target_link_libraries(pkt_project PUBLIC pkt_reader pkt_sim PRIVATE tinyxml2 ZLIB::ZLIB pkt_lua)
+pkt_enable_warnings(pkt_project)
+if(WIN32)
+    target_link_libraries(pkt_project PRIVATE ws2_32)
+endif()
 
 # ------------------------------------------------------------------ imgui ---
 add_library(imgui STATIC
@@ -84,6 +124,9 @@ set_target_properties(imgui PROPERTIES POSITION_INDEPENDENT_CODE ON)
 # OpenGL scene (GLFW, compatibility profile) + Dear ImGui panels.
 find_package(glfw3 REQUIRED)
 find_package(OpenGL REQUIRED)
+find_path(WEBP_INCLUDE_DIR webp/decode.h REQUIRED)
+find_library(WEBP_LIBRARY NAMES webp REQUIRED)
+target_link_libraries(imgui PUBLIC glfw OpenGL::GL)
 
 add_library(pkt_renderer SHARED
     renderer/pkt_renderer.cpp
@@ -94,112 +137,28 @@ add_library(pkt_renderer SHARED
     renderer/pkt_physical_connections.cpp
     renderer/pkt_gizmos.cpp
     renderer/pkt_floor.cpp
+    renderer/pkt_device_ui.cpp
 )
 target_include_directories(pkt_renderer PUBLIC renderer)
+target_include_directories(pkt_renderer PRIVATE "${WEBP_INCLUDE_DIR}")
 target_link_libraries(pkt_renderer PUBLIC pkt_sim pkt_reader pkt_project imgui glfw OpenGL::GL)
-target_compile_options(pkt_renderer PRIVATE -Wall -Wextra)
+target_link_libraries(pkt_renderer PRIVATE "${WEBP_LIBRARY}")
+pkt_enable_warnings(pkt_renderer)
 
 # --------------------------------------------------------------- pkt_app ---
 add_executable(pkt_app app/pkt_app.cpp)
 target_link_libraries(pkt_app PRIVATE pkt_renderer pkt_reader pkt_sim)
+add_dependencies(pkt_app pkt_device_assets)
 
 # Keep editable PNG artwork alongside the executable; source fallback supports dev runs.
 file(COPY assets DESTINATION "${CMAKE_BINARY_DIR}/bin")
 target_compile_definitions(pkt_renderer PRIVATE PKT_ASSET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets")
 
+if(WIN32)
+    include(cmake/WindowsBundle.cmake)
+endif()
+
+include(CTest)
 if(BUILD_TESTING)
-    add_executable(pkt_renderer_regression tests/cpp_renderer_regression.cpp)
-    target_link_libraries(pkt_renderer_regression PRIVATE pkt_renderer)
-    find_program(XVFB_RUN xvfb-run)
-    if(XVFB_RUN)
-        add_test(NAME renderer_regression COMMAND "${XVFB_RUN}" -a $<TARGET_FILE:pkt_renderer_regression> "${CMAKE_CURRENT_SOURCE_DIR}/samples/smart-home.pkt")
-        set_tests_properties(renderer_regression PROPERTIES TIMEOUT 60)
-    endif()
-endif()
-
-if(BUILD_TESTING)
-    add_executable(pkt_network_scale tests/cpp_network_scale.cpp)
-    target_link_libraries(pkt_network_scale PRIVATE pkt_sim pkt_reader)
-    add_test(NAME network_scale COMMAND pkt_network_scale "${CMAKE_CURRENT_SOURCE_DIR}/enterprise-network.pkt" "${CMAKE_CURRENT_SOURCE_DIR}/4 Campus network design.pkt")
-    set_tests_properties(network_scale PROPERTIES TIMEOUT 60)
-endif()
-
-if(BUILD_TESTING)
-    add_executable(pkt_project_regression tests/cpp_project_regression.cpp)
-    target_link_libraries(pkt_project_regression PRIVATE pkt_project)
-    add_test(NAME project_regression COMMAND pkt_project_regression "${CMAKE_CURRENT_SOURCE_DIR}")
-    add_executable(pkt_ptre_regression tests/cpp_ptre_regression.cpp)
-    target_link_libraries(pkt_ptre_regression PRIVATE pkt_project)
-    add_test(NAME ptre_regression COMMAND pkt_ptre_regression "${CMAKE_CURRENT_SOURCE_DIR}")
-    find_package(Python3 COMPONENTS Interpreter QUIET)
-    if(Python3_Interpreter_FOUND)
-        add_test(NAME ptre_crosscheck COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/cpp_ptre_crosscheck.py" $<TARGET_FILE:pkt_ptre_regression> "${CMAKE_CURRENT_SOURCE_DIR}")
-    endif()
-endif()
-
-if(BUILD_TESTING AND XVFB_RUN)
-    add_executable(pkt_editor_regression tests/cpp_editor_regression.cpp)
-    target_link_libraries(pkt_editor_regression PRIVATE pkt_renderer)
-    add_test(NAME editor_regression COMMAND "${XVFB_RUN}" -a $<TARGET_FILE:pkt_editor_regression>)
-    set_tests_properties(editor_regression PROPERTIES TIMEOUT 60)
-endif()
-
-if(BUILD_TESTING)
-    add_executable(pkt_configuration_regression tests/cpp_configuration_regression.cpp)
-    target_link_libraries(pkt_configuration_regression PRIVATE pkt_project)
-    target_compile_definitions(pkt_configuration_regression PRIVATE PKT_TEST_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
-    add_test(NAME configuration_regression COMMAND pkt_configuration_regression)
-endif()
-
-if(BUILD_TESTING AND XVFB_RUN)
-    add_executable(pkt_configuration_ui tests/cpp_configuration_ui.cpp)
-    target_link_libraries(pkt_configuration_ui PRIVATE pkt_renderer)
-    add_test(NAME configuration_ui COMMAND "${XVFB_RUN}" -a $<TARGET_FILE:pkt_configuration_ui>)
-    set_tests_properties(configuration_ui PROPERTIES TIMEOUT 60)
-endif()
-
-if(BUILD_TESTING)
-    add_executable(pkt_import_fidelity tests/cpp_import_fidelity.cpp)
-    target_link_libraries(pkt_import_fidelity PRIVATE pkt_project)
-    add_test(NAME import_fidelity COMMAND pkt_import_fidelity "${CMAKE_CURRENT_SOURCE_DIR}")
-endif()
-
-if(BUILD_TESTING AND XVFB_RUN)
-    add_test(NAME import_ui COMMAND "${XVFB_RUN}" -a $<TARGET_FILE:pkt_configuration_ui> --import "${CMAKE_CURRENT_SOURCE_DIR}/4 Campus network design.pkt")
-    set_tests_properties(import_ui PROPERTIES TIMEOUT 60)
-endif()
-
-if(BUILD_TESTING AND XVFB_RUN)
-    add_executable(pkt_scene3d_regression tests/cpp_scene3d_regression.cpp)
-    target_link_libraries(pkt_scene3d_regression PRIVATE pkt_renderer)
-    add_test(NAME scene3d_regression COMMAND "${XVFB_RUN}" -a $<TARGET_FILE:pkt_scene3d_regression> "${CMAKE_CURRENT_SOURCE_DIR}")
-    set_tests_properties(scene3d_regression PROPERTIES TIMEOUT 60)
-endif()
-
-if(BUILD_TESTING AND XVFB_RUN)
-    add_executable(pkt_physical_tools tests/cpp_physical_tools.cpp)
-    target_link_libraries(pkt_physical_tools PRIVATE pkt_renderer)
-    add_test(NAME physical_tools COMMAND "${XVFB_RUN}" -a $<TARGET_FILE:pkt_physical_tools>)
-    set_tests_properties(physical_tools PROPERTIES TIMEOUT 60)
-endif()
-
-if(BUILD_TESTING AND XVFB_RUN)
-    add_executable(pkt_rack_connections tests/cpp_rack_connections.cpp)
-    target_link_libraries(pkt_rack_connections PRIVATE pkt_renderer)
-    add_test(NAME rack_connections COMMAND "${XVFB_RUN}" -a $<TARGET_FILE:pkt_rack_connections>)
-    set_tests_properties(rack_connections PROPERTIES TIMEOUT 60)
-endif()
-
-if(BUILD_TESTING AND XVFB_RUN)
-    add_executable(pkt_floor_regression tests/cpp_floor_regression.cpp)
-    target_link_libraries(pkt_floor_regression PRIVATE pkt_renderer)
-    add_test(NAME floor_regression COMMAND "${XVFB_RUN}" -a $<TARGET_FILE:pkt_floor_regression> "${CMAKE_CURRENT_SOURCE_DIR}")
-    set_tests_properties(floor_regression PROPERTIES TIMEOUT 60)
-endif()
-
-if(BUILD_TESTING AND XVFB_RUN)
-    add_executable(pkt_background_browser tests/cpp_background_browser.cpp)
-    target_link_libraries(pkt_background_browser PRIVATE pkt_renderer)
-    add_test(NAME background_browser COMMAND "${XVFB_RUN}" -a $<TARGET_FILE:pkt_background_browser> "${CMAKE_CURRENT_SOURCE_DIR}")
-    set_tests_properties(background_browser PROPERTIES TIMEOUT 60)
+    add_subdirectory(tests)
 endif()

@@ -82,6 +82,7 @@ void io(Archive& a,DhcpLeaseConfig& v){F(ip);F(mac);F(host_port);F(lease_time);F
 void io(Archive& a,DhcpPoolConfig& v){F(network);F(mask);F(start);F(end);F(gateway);F(dns);}
 void io(Archive& a,Device& v){
     F(index);F(ref_id);F(name);F(kind);F(model);F(system_name);F(power);F(position);F(physical_position);
+    F(descriptor_package);F(descriptor_state);
     F(logical_icon);F(physical_icon);F(cluster);F(source_path);L(ports);L(running_config);L(startup_config);
     F(ssid);F(gateway);F(dns);F(base_mac);L(vlans);F(lan_ip);F(lan_subnet);F(internet_ip);F(internet_subnet);F(internet_gateway);
     L(dhcp_pools);L(dhcp_leases);F(dhcp_server_enabled);F(dns_enabled);F(http_enabled);
@@ -111,6 +112,9 @@ void validate(Document& d) {
         std::map<std::string,int> refs;
         for(size_t i=0;i<s.devices.size();++i) {
             auto& v=s.devices[i];v.index=int(i);
+            if(!v.descriptor_package.empty()) {
+                restore_device_descriptor(v);
+            }else if(!v.descriptor_state.empty())throw std::runtime_error("Descriptor state has no attached package");
             if(v.ref_id.empty() || !refs.emplace(v.ref_id,int(i)).second)throw std::runtime_error("Device IDs must be nonempty and unique");
             if(v.ports.size()>=1000)throw std::runtime_error("Too many ports on a device");
         }

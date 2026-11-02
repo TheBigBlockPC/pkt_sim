@@ -1,0 +1,25 @@
+{
+  "id": "netgear-cm500",
+  "manufacturer": "NETGEAR",
+  "model": "CM500",
+  "kind": "modem",
+  "description": "Desktop DOCSIS 3.0 cable modem with 16 downstream and 4 upstream bonded channels, one Gigabit Ethernet and one F-type coax connection. No Wi-Fi or voice ports.",
+  "assets": {
+    "icon": "assets/icon.svg"
+  },
+  "scripts": {
+    "startup": "scripts/startup.lua",
+    "cli": "scripts/cli.lua"
+  },
+  "ui": {
+    "layout": "ui/layout.json",
+    "interactions": "ui/interactions.lua"
+  },
+  "sources": [
+    {
+      "title": "NETGEAR CM500 data sheet",
+      "url": "https://www.downloads.netgear.com/files/GDC/datasheet/en/CM500.pdf",
+      "sections": "Rear panel illustration; physical specifications; standards and technical specifications."
+    }
+  ]
+}

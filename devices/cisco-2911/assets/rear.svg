@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 160">
+<title>Cisco CISCO2911/K9 rear schematic</title>
+<rect x="1" y="1" width="1198" height="158" rx="8" fill="#243a4c" stroke="#8ba7ba"/>
+<text x="16" y="24" font-family="sans-serif" font-size="14" fill="#e1edf5">CISCO2911/K9 | rear</text>
+<rect x="747.0" y="92.2" width="18" height="14" fill="#0e1821" stroke="#78d5ba"/>
+<text x="756.0" y="121.2" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#e1edf5">Gi0/0</text>
+<rect x="867.0" y="92.2" width="18" height="14" fill="#0e1821" stroke="#78d5ba"/>
+<text x="876.0" y="121.2" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#e1edf5">Gi0/1</text>
+<rect x="987.0" y="92.2" width="18" height="14" fill="#0e1821" stroke="#78d5ba"/>
+<text x="996.0" y="121.2" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#e1edf5">Gi0/2</text>
+<rect x="207.0" y="92.2" width="18" height="14" fill="#0e1821" stroke="#efb45f"/>
+<text x="216.0" y="121.2" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#e1edf5">Console</text>
+<rect x="351.0" y="92.2" width="18" height="14" fill="#0e1821" stroke="#efb45f"/>
+<text x="360.0" y="121.2" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#e1edf5">Aux</text>
+</svg>

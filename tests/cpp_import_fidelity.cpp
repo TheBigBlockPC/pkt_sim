@@ -2,6 +2,7 @@
 #include "pkt_project.h"
 #include "pkt_sim.h"
 #include <algorithm>
+#include <filesystem>
 #include <iostream>
 #include <stdexcept>
 using namespace pkt;
@@ -57,6 +58,7 @@ static void expansion_cards() {
     std::cout<<"PASS expansion-card versus built-in interface/MAC mapping\n";
 }
 static void fixture(const std::string& path) {
+    if(!std::filesystem::exists(path)){std::cout<<"SKIP missing fixture: "<<path<<'\n';return;}
     auto doc=load(path);for(const auto& s:doc.snapshots) {
         SimNetwork net;net.build_from(s);size_t leases=0,restored_leases=0;
         for(const auto& d:s.devices) {

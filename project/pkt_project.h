@@ -3,6 +3,8 @@
 #include "pkt_zip.h"
 #include "pkt_scene_data.h"
 #include "pkt_rack.h"
+#include "pkt_device_descriptor.h"
+#include "pkt_examples.h"
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -18,7 +20,7 @@ Document decode_ptre(const std::string& bytes, std::string* name = nullptr,
                      ProjectFiles* retained = nullptr);
 
 enum class DeviceTemplate { PC, Laptop, Server, Switch, Router, AccessPoint };
-enum class CableKind { Straight, CrossOver, Fiber, SerialDCE, SerialDTE, Console };
+enum class CableKind { Straight, CrossOver, Fiber, SerialDCE, SerialDTE, Console, Coax };
 const char* device_template_name(DeviceTemplate type);
 const char* cable_name(CableKind type);
 struct ProjectPort { int index; std::string name, kind; bool occupied; };
@@ -29,6 +31,9 @@ public:
     void create(const std::string& name = "Untitled network");
     void open(const std::string& path); // transactional: errors leave the project untouched
     void save(const std::string& path); // same-directory temporary + atomic rename
+    void load_example(const std::string& id,const DeviceCatalog& catalog);
+    bool is_example() const { return !example_id_.empty(); }
+    const std::string& example_id() const { return example_id_; }
     Document& document() { return document_; }
     const Document& document() const { return document_; }
     const Snapshot& snapshot() const { return document_.snapshots.at(0); }
@@ -45,6 +50,10 @@ public:
     void redo();
     int add_device(DeviceTemplate type, double x, double y,
                    const std::string& cluster = "root", int physical_container = -1);
+    int add_device(std::shared_ptr<const DeviceDescriptor> descriptor,double x,double y,
+                   const std::string& cluster = "root",int physical_container = -1);
+    void device_action(int device,const std::string& action,const std::string& target="");
+    std::string device_command(int device,const std::string& command) const;
     void remove_device(int device);
     void move_device(int device, double x, double y, bool physical);
     std::vector<ProjectPort> ports(int device) const;
@@ -75,7 +84,7 @@ public:
     void set_background_tiled(bool physical,const std::string& container,bool tiled);
 private:
     Document document_;
-    std::string name_, path_, asset_source_;
+    std::string name_, path_, asset_source_, example_id_;
     ProjectFiles package_files_;
     bool dirty_ = false;
     uint64_t revision_ = 0, simulation_revision_=0, asset_revision_=0;
@@ -85,5 +94,6 @@ private:
     std::string next_scene_texture_key() const;
     void checkpoint(bool simulation=true,bool assets=false);
     void changed(bool simulation=true,bool assets=false);
+    int insert_device(Device device,double x,double y,const std::string& cluster,int container);
 };
 }

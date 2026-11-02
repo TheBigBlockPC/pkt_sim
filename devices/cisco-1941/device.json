@@ -1,0 +1,25 @@
+{
+  "id": "cisco-1941",
+  "manufacturer": "Cisco",
+  "model": "CISCO1941/K9",
+  "kind": "router",
+  "description": "Modular branch router with 2 fixed copper Gigabit routed ports. Base chassis only; no installed expansion modules or integrated Wi-Fi.",
+  "assets": {
+    "icon": "assets/icon.svg"
+  },
+  "scripts": {
+    "startup": "scripts/startup.lua",
+    "cli": "scripts/cli.lua"
+  },
+  "ui": {
+    "layout": "ui/layout.json",
+    "interactions": "ui/interactions.lua"
+  },
+  "sources": [
+    {
+      "title": "Cisco 1941 ISR data sheet",
+      "url": "https://www.cisco.com/c/en/us/products/collateral/routers/1900-series-integrated-services-routers-isr/data_sheet_c78_556319.html",
+      "sections": "Product specifications: onboard GE ports, memory, expansion slots and chassis dimensions."
+    }
+  ]
+}

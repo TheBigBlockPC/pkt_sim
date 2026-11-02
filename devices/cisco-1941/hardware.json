@@ -1,0 +1,93 @@
+{
+  "physical": {
+    "mount": "rack",
+    "rack_units": 2,
+    "dimensions_mm": {
+      "width": 342.9,
+      "height": 88.9,
+      "depth": 292.1
+    },
+    "panels": {
+      "front": "assets/front.svg",
+      "rear": "assets/rear.svg"
+    },
+    "geometry_notes": "Original schematic artwork; normalized port positions are approximate, not measured mechanical drawings. Only listed fixed network and serial-management connectors are modeled; power sockets, USB console/storage connectors and expansion modules are omitted."
+  },
+  "specifications": {
+    "dram_default_mb": 512,
+    "compact_flash_default_mb": 256,
+    "ehwic_slots": 2,
+    "ism_slots": 1,
+    "installed_modules": []
+  },
+  "ports": [
+    {
+      "id": "GigabitEthernet0/0",
+      "medium": "ethernet",
+      "connector": "rj45",
+      "role": "routed",
+      "position": {
+        "panel": "rear",
+        "u": 0.63,
+        "v": 0.62
+      },
+      "capabilities": {
+        "speeds_mbps": [
+          10,
+          100,
+          1000
+        ],
+        "auto_negotiation": true,
+        "poe": false
+      }
+    },
+    {
+      "id": "GigabitEthernet0/1",
+      "medium": "ethernet",
+      "connector": "rj45",
+      "role": "routed",
+      "position": {
+        "panel": "rear",
+        "u": 0.73,
+        "v": 0.62
+      },
+      "capabilities": {
+        "speeds_mbps": [
+          10,
+          100,
+          1000
+        ],
+        "auto_negotiation": true,
+        "poe": false
+      }
+    },
+    {
+      "id": "Console",
+      "medium": "serial",
+      "connector": "rj45",
+      "role": "console",
+      "position": {
+        "panel": "rear",
+        "u": 0.18,
+        "v": 0.62
+      },
+      "capabilities": {
+        "max_baud": 115200
+      }
+    },
+    {
+      "id": "Aux",
+      "medium": "serial",
+      "connector": "rj45",
+      "role": "auxiliary",
+      "position": {
+        "panel": "rear",
+        "u": 0.3,
+        "v": 0.62
+      },
+      "capabilities": {
+        "max_baud": 115200
+      }
+    }
+  ]
+}

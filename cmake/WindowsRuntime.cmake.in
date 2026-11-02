@@ -1,0 +1,35 @@
+set(CMAKE_GET_RUNTIME_DEPENDENCIES_PLATFORM windows+pe)
+set(CMAKE_GET_RUNTIME_DEPENDENCIES_TOOL objdump)
+set(CMAKE_GET_RUNTIME_DEPENDENCIES_COMMAND "@CMAKE_OBJDUMP@")
+set(search_dirs "@PKT_RUNTIME_SEARCH_DIRS@")
+
+# These DLLs belong to Windows. Never distribute copies from a build machine.
+set(system_dlls advapi32 bcrypt cfgmgr32 comctl32 comdlg32 crypt32 d3d11
+    dwmapi dxgi gdi32 glu32 imm32 iphlpapi kernel32 msvcrt ntdll ole32
+    oleaut32 opengl32 powrprof rpcrt4 secur32 setupapi shell32 shcore shlwapi
+    ucrtbase user32 userenv usp10 uxtheme version winmm winspool ws2_32 wtsapi32)
+set(excludes "[Aa][Pp][Ii]-[Mm][Ss]-.*" "[Ee][Xx][Tt]-[Mm][Ss]-.*")
+foreach(name IN LISTS system_dlls)
+    set(pattern "")
+    string(LENGTH "${name}" length)
+    math(EXPR last "${length}-1")
+    foreach(index RANGE ${last})
+        string(SUBSTRING "${name}" ${index} 1 char)
+        string(TOUPPER "${char}" upper)
+        string(APPEND pattern "[${char}${upper}]")
+    endforeach()
+    list(APPEND excludes "^${pattern}\\.[Dd][Ll][Ll]$")
+endforeach()
+file(GET_RUNTIME_DEPENDENCIES
+    EXECUTABLES "$<TARGET_FILE:pkt_app>" "$<TARGET_FILE:pkt_inspect>" "$<TARGET_FILE:pkt_sim_test>"
+    LIBRARIES "$<TARGET_FILE:pkt_reader>" "$<TARGET_FILE:pkt_sim>" "$<TARGET_FILE:pkt_renderer>" "@PKT_LIBGCRYPT_DLL@"
+    DIRECTORIES "$<TARGET_FILE_DIR:pkt_app>" ${search_dirs}
+    PRE_EXCLUDE_REGEXES ${excludes}
+    RESOLVED_DEPENDENCIES_VAR dependencies
+    UNRESOLVED_DEPENDENCIES_VAR missing)
+if(missing)
+    message(FATAL_ERROR "Missing Windows runtime DLLs: ${missing}. Set PKT_WINDOWS_RUNTIME_DIR to their directory.")
+endif()
+list(APPEND dependencies "@PKT_LIBGCRYPT_DLL@")
+list(REMOVE_DUPLICATES dependencies)
+file(INSTALL ${dependencies} DESTINATION "${CMAKE_INSTALL_PREFIX}" TYPE FILE)

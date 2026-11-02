@@ -1,0 +1,35 @@
+{
+  "id": "cisco-2960-48tt-l",
+  "manufacturer": "Cisco",
+  "model": "WS-C2960-48TT-L",
+  "kind": "switch",
+  "description": "LAN Base access switch with 48 Fast Ethernet ports and two copper Gigabit uplinks; no PoE or SFP.",
+  "assets": {
+    "icon": "assets/icon.svg"
+  },
+  "scripts": {
+    "startup": "scripts/startup.lua",
+    "cli": "scripts/cli.lua"
+  },
+  "ui": {
+    "layout": "ui/layout.json",
+    "interactions": "ui/interactions.lua"
+  },
+  "sources": [
+    {
+      "title": "Catalyst 2960 LAN Base data sheet",
+      "url": "https://www.cisco.com/c/dam/en_us/solutions/small-business/products/routers-switches/catalyst-2960-series-switches/2960LAN_DS.pdf",
+      "sections": "Tables 1 and 2: model-specific fixed ports, MAC capacity, memory and switching fabric."
+    },
+    {
+      "title": "Catalyst 2960 hardware installation guide: specifications",
+      "url": "https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst2960/hardware/installation/guide/2960_hg/higspec.html",
+      "sections": "Tables A-4 and A-5: chassis dimensions."
+    },
+    {
+      "title": "Catalyst 2960 hardware installation guide: overview",
+      "url": "https://www.cisco.com/en/US/docs/switches/lan/catalyst2960/hardware/installation/guide_/higover_ps6406_TSD_Products_Installation_Guide_Chapter.html",
+      "sections": "Front and rear panel descriptions: copper uplinks, console; TT models have no SFP slots."
+    }
+  ]
+}

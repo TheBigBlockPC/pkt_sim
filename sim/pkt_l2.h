@@ -4,7 +4,7 @@
 #include <map>
 namespace pkt {
 inline bool bridge_port(const SimDevice& d, const SimInterface& p) {
-    return d.role == Role::Switch || d.role == Role::AccessPoint || p.bridge_group >= 0;
+    return !p.management && (d.role == Role::Switch || d.role == Role::AccessPoint || p.bridge_group >= 0);
 }
 inline bool vlan_allowed(const SimInterface& p, int vlan) {
     if (vlan < 1 || vlan > 4094) return false;

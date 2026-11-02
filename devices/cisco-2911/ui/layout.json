@@ -1,0 +1,72 @@
+{
+  "views": [
+    {
+      "panel": "front",
+      "background": "assets/front.svg",
+      "ports": [],
+      "label": "Front panel",
+      "port_interaction": {
+        "action": "port-toggle",
+        "description": "Click a socket to enable or disable that port. Hover to inspect its connector and administrative state.",
+        "enabled_when": "powered"
+      }
+    },
+    {
+      "panel": "rear",
+      "background": "assets/rear.svg",
+      "ports": [
+        "GigabitEthernet0/0",
+        "GigabitEthernet0/1",
+        "GigabitEthernet0/2",
+        "Console",
+        "Aux"
+      ],
+      "label": "Rear panel",
+      "port_interaction": {
+        "action": "port-toggle",
+        "description": "Click a socket to enable or disable that port. Hover to inspect its connector and administrative state.",
+        "enabled_when": "powered"
+      }
+    }
+  ],
+  "actions": [
+    "power-toggle",
+    "reset",
+    "port-toggle"
+  ],
+  "controls": [
+    {
+      "id": "power-state",
+      "type": "indicator",
+      "label": "Power",
+      "bind": "/powered",
+      "on_text": "On",
+      "off_text": "Off",
+      "description": "Device power controls all network interfaces."
+    },
+    {
+      "id": "power",
+      "type": "button",
+      "label": "Toggle power",
+      "action": "power-toggle",
+      "description": "Turn this device on or off. Network traffic restarts after a power change.",
+      "enabled_when": "always"
+    },
+    {
+      "id": "reset",
+      "type": "button",
+      "label": "Reset controls",
+      "action": "reset",
+      "description": "Power on and enable all ports. IP addresses and routing configuration are retained.",
+      "enabled_when": "always"
+    },
+    {
+      "id": "terminal",
+      "type": "terminal",
+      "label": "Inspection terminal",
+      "handler": "cli",
+      "placeholder": "Type help for available commands",
+      "description": "Run the commands provided by this device. Interface status is administrative state, independent of cable carrier."
+    }
+  ]
+}

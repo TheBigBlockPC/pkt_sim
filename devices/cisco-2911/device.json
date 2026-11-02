@@ -1,0 +1,30 @@
+{
+  "id": "cisco-2911",
+  "manufacturer": "Cisco",
+  "model": "CISCO2911/K9",
+  "kind": "router",
+  "description": "Modular branch router with 3 fixed copper Gigabit routed ports. Base chassis only; no installed expansion modules or integrated Wi-Fi.",
+  "assets": {
+    "icon": "assets/icon.svg"
+  },
+  "scripts": {
+    "startup": "scripts/startup.lua",
+    "cli": "scripts/cli.lua"
+  },
+  "ui": {
+    "layout": "ui/layout.json",
+    "interactions": "ui/interactions.lua"
+  },
+  "sources": [
+    {
+      "title": "Cisco 2900 ISR data sheet",
+      "url": "https://www.cisco.com/c/en/us/products/collateral/routers/2900-series-integrated-services-routers-isr/data_sheet_c78_553896.html",
+      "sections": "Product specifications: onboard GE ports, memory, expansion slots and chassis dimensions."
+    },
+    {
+      "title": "Cisco 2900 hardware installation guide: overview",
+      "url": "https://www.cisco.com/c/en/us/td/docs/routers/access/2900/hardware/installation/guide/Hardware_Installation_Guide/Overview.html",
+      "sections": "Cisco 2911 rear panel and Table 1-15 dimensions, serial management connectors."
+    }
+  ]
+}

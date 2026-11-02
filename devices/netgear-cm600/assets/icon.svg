@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 64">
+<title>CM600 schematic icon</title>
+<rect x="4" y="12" width="88" height="44" rx="6" fill="#243a4c" stroke="#78d5ba" stroke-width="2"/>
+<path d="M16 32h12v12H16zm18 0h12v12H34zm18 0h12v12H52zm18 0h12v12H70z" fill="#0e1821" stroke="#8ba7ba"/>
+<text x="48" y="25" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#e1edf5">MODEM</text>
+</svg>

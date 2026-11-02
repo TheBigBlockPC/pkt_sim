@@ -2,7 +2,12 @@
 #include "pkt_sim.h"
 #include "pkt_device_config.h"
 #include <algorithm>
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#else
 #include <arpa/inet.h>
+#endif
 #include <stdexcept>
 #include <sstream>
 
@@ -45,7 +50,8 @@ std::vector<std::string> NetworkProject::configuration_issues(int device) const 
     for(const auto& line:snapshot().devices[device].running_config) {
         if(line.rfind("ip route ",0)!=0)continue;
         std::istringstream input(line);std::string ip,route,network,mask;input>>ip>>route>>network>>mask;
-        auto address=Ipv4Addr::from_dotted(network);uint32_t bits=__builtin_popcount(Ipv4Addr::from_dotted(mask).v);
+        auto address=Ipv4Addr::from_dotted(network);uint32_t bits=0;
+        for(uint32_t m=Ipv4Addr::from_dotted(mask).v;m;m&=m-1)++bits;
         uint32_t normalized=address.v & Ipv4Prefix{address,uint8_t(bits)}.mask().v;
         bool installed=false;for(const auto& r:d.routes)if(r.distance>0 && r.distance!=120 && r.prefix.bits==bits && r.prefix.net.v==normalized)installed=true;
         if(!installed)issues.push_back("Static route to "+network+"/"+std::to_string(bits)+" is not installed. Check the outgoing interface and next hop.");

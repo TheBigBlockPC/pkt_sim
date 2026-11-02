@@ -1,0 +1,25 @@
+{
+  "id": "netgear-cm600",
+  "manufacturer": "NETGEAR",
+  "model": "CM600",
+  "kind": "modem",
+  "description": "Desktop DOCSIS 3.0 cable modem with 24 downstream and 8 upstream bonded channels, one Gigabit Ethernet and one F-type coax connection. No Wi-Fi or voice ports.",
+  "assets": {
+    "icon": "assets/icon.svg"
+  },
+  "scripts": {
+    "startup": "scripts/startup.lua",
+    "cli": "scripts/cli.lua"
+  },
+  "ui": {
+    "layout": "ui/layout.json",
+    "interactions": "ui/interactions.lua"
+  },
+  "sources": [
+    {
+      "title": "NETGEAR CM600 data sheet",
+      "url": "https://www.downloads.netgear.com/files/GDC/datasheet/en/CM600.pdf",
+      "sections": "Rear panel illustration; physical specifications; standards and technical specifications."
+    }
+  ]
+}

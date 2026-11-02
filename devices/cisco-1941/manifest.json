@@ -1,0 +1,8 @@
+{
+  "format": "ptdev",
+  "format_version": 1,
+  "id": "cisco-1941",
+  "version": "0.1.0",
+  "device": "device.json",
+  "hardware": "hardware.json"
+}

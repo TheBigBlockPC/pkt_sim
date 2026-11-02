@@ -42,7 +42,8 @@ std::string inflate_raw(const std::string& bytes,size_t offset,size_t packed,siz
     inflateEnd(&z);require(ok,"invalid deflate stream or expanded size");out.resize(size);return out;
 }
 }
-ProjectFiles decode_zip(const std::string& bytes) {
+ProjectFiles decode_zip(const std::string& bytes,size_t max_bytes) {
+    const size_t limit=std::min<size_t>(max_bytes,512ull*1024*1024ull);
     require(bytes.size()>=22 && bytes.size()<=limit,"file size limit or missing end record");
     size_t end=bytes.size()-22;
     for(;;) {

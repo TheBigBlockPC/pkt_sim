@@ -82,7 +82,7 @@ uint32_t popcount32(uint32_t x) {
 Role role_of(const std::string& kind) {
     switch(device_family(kind)) {
         case DeviceFamily::Router:case DeviceFamily::HomeRouter:case DeviceFamily::Firewall:return Role::Router;
-        case DeviceFamily::Switch:case DeviceFamily::MultilayerSwitch:case DeviceFamily::Hub:return Role::Switch;
+        case DeviceFamily::Switch:case DeviceFamily::MultilayerSwitch:case DeviceFamily::Hub:case DeviceFamily::Modem:return Role::Switch;
         case DeviceFamily::AccessPoint:case DeviceFamily::Controller:return Role::AccessPoint;
         case DeviceFamily::Host:case DeviceFamily::IoT:return Role::Host;
         default:return Role::Other;
@@ -570,6 +570,7 @@ void SimNetwork::build_from(const Snapshot& snap) {
             SimInterface si;
             si.device = sd.index;
             si.index = pi;
+            si.management=rp.kind=="eConsole" || rp.kind=="eRS232" || rp.kind=="eAuxiliary" || rp.kind=="eUSB";
             si.name = name_interface(sd.role, rd.kind, rp.kind, counters);
             if(!rp.name.empty())si.name=rp.name;
             si.mac = Simulator::derive_mac(rd.name, pi, sd.role == Role::AccessPoint);
@@ -798,6 +799,7 @@ void SimNetwork::build_from(const Snapshot& snap) {
         int ai = match_iface(rl.source, rl.from_port, usedA);
         int bi = match_iface(rl.target, rl.to_port, usedB);
         if (ai < 0 || bi < 0) continue;
+        if(devices[rl.source].ifaces[ai].management || devices[rl.target].ifaces[bi].management)continue;
         int ga = devices[rl.source].iface_global(ai);
         int gb = devices[rl.target].iface_global(bi);
         int64_t delay = rl.kind.find("Serial") != std::string::npos ? kSerialDelayUs
@@ -1163,7 +1165,7 @@ void Simulator::switch_receive(int iface_global, Packet p) {
     if (group >= 0 && p.l2_dst == in.mac) return;
     auto eligible=[&](int g) {
         const auto& out=d.ifaces[g%1000];
-        return g!=iface_global && out.up && out.peer>=0 && vlan_allowed(out,vlan) &&
+        return g!=iface_global && !out.management && out.up && out.peer>=0 && vlan_allowed(out,vlan) &&
                (group<0 || out.bridge_group==group);
     };
     std::vector<int> outs;
@@ -1370,8 +1372,8 @@ Route Simulator::longest_prefix(const SimDevice& d, Ipv4Addr dst) const {
 
 static bool nat_in_match(const SimDevice& d, const Packet& p) {
     for (auto& e : d.nat_entries) {
-        if (e.out_ip != p.l3_dst) continue;
-        if (p.l4_dst == e.out_port || p.l4_src == e.out_port) return true;
+        if (e.out_ip != p.l3_dst || e.protocol != p.proto) continue;
+        if (p.l4_dst == e.out_port || (p.proto==1 && p.l4_src == e.out_port)) return true;
     }
     return false;
 }
@@ -1413,18 +1415,25 @@ void Simulator::route(int device, int in_global, Packet p) {
 
 void Simulator::nat_out(SimDevice& d, Packet& p) {
     if (d.nat_pool.is_zero()) return; // no pool configured: passthrough
+    // Keep an endpoint's translation stable across the TCP handshake/data and
+    // subsequent UDP packets. Protocol separates equal TCP/UDP source ports.
+    for(auto& entry:d.nat_entries)if(entry.in_ip==p.l3_src && entry.in_port==p.l4_src && entry.protocol==p.proto) {
+        p.l3_src=entry.out_ip;p.l4_src=entry.out_port;++entry.packets;return;
+    }
     uint16_t out_port = p.l4_src;
-    if (p.proto == 17 || p.proto == 6) out_port = d.nat_next_port++;
-    d.nat_entries.push_back(NatEntry{p.l3_src, p.l4_src, d.nat_pool, out_port, now_, 1});
+    // The educational ICMP model carries its echo identifier in l4_src; give
+    // simultaneous inside clients distinct identifiers just as PAT does ports.
+    if (p.proto == 17 || p.proto == 6 || p.proto == 1) out_port = d.nat_next_port++;
+    d.nat_entries.push_back(NatEntry{p.l3_src, p.l4_src, d.nat_pool, out_port, now_, 1, p.proto});
     p.l3_src = d.nat_pool;
     p.l4_src = out_port;
 }
 
 void Simulator::nat_in(SimDevice& d, Packet& p) {
     for (auto& e : d.nat_entries) {
-        if (e.out_ip != p.l3_dst) continue;
+        if (e.out_ip != p.l3_dst || e.protocol != p.proto) continue;
         if (p.l4_dst == e.out_port) p.l4_dst = e.in_port;
-        else if (p.l4_src == e.out_port) p.l4_src = e.in_port;
+        else if (p.proto==1 && p.l4_src == e.out_port) p.l4_src = e.in_port;
         else continue;
         p.l3_dst = e.in_ip;
         e.packets++;

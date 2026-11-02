@@ -49,6 +49,21 @@ void PktRenderer::add_physical_portals() {
 std::vector<PktRenderer::PortVisual3D> PktRenderer::port_layout3d(int dev,Vec3 size) const {
     const auto& ports=snap_->devices[dev].ports;std::vector<PortVisual3D> result;
     const auto& device=snap_->devices[dev];bool mounted=rack_container(*snap_,dev)>=0;
+    if(device.descriptor) {
+        for(const auto& p:device.descriptor->ports) {
+            Vec3 center{},normal{0,-1,0};double width=size.x,height=size.z;
+            if(p.panel=="front")center={(p.u-.5)*size.x,-size.y/2-.007,(.5-p.v)*size.z};
+            else if(p.panel=="rear"){center={(.5-p.u)*size.x,size.y/2+.007,(.5-p.v)*size.z};normal={0,1,0};}
+            else if(p.panel=="left"){center={-size.x/2-.007,(.5-p.u)*size.y,(.5-p.v)*size.z};normal={-1,0,0};width=size.y;}
+            else if(p.panel=="right"){center={size.x/2+.007,(p.u-.5)*size.y,(.5-p.v)*size.z};normal={1,0,0};width=size.y;}
+            else if(p.panel=="top"){center={(p.u-.5)*size.x,(p.v-.5)*size.y,size.z/2+.007};normal={0,0,1};height=size.y;}
+            else {center={(p.u-.5)*size.x,(.5-p.v)*size.y,-size.z/2-.007};normal={0,0,-1};height=size.y;}
+            double pw=.014,ph=std::min(.012,height*.25);
+            for(const auto& other:device.descriptor->ports)if(other.panel==p.panel && std::abs(other.v-p.v)<.01 && std::abs(other.u-p.u)>.0001)pw=std::min(pw,std::abs(other.u-p.u)*width*.85);
+            result.push_back({center,pw,ph,p.medium=="wifi",normal});
+        }
+        return result;
+    }
     bool laptop=device.kind.find("Laptop")!=std::string::npos && !mounted;
     bool desktop=device_family(device.kind,device.model)==DeviceFamily::Host && !mounted && !laptop && device.kind.find("Server")==std::string::npos;
     size_t columns=std::max(size_t(1),std::min(size_t(desktop?3:24),ports.size())),rows=(ports.size()+columns-1)/columns;
@@ -96,7 +111,7 @@ bool PktRenderer::cable_endpoint3d(const std::vector<Item3D>& items,int dev,cons
         found=std::find_if(items.begin(),items.end(),[&](const Item3D& i){return i.place==node;});
         if(found==items.end())return false;
     }
-    const auto& item=*found;Vec3 local{0,-item.size.y/2,0};
+    const auto& item=*found;Vec3 local{0,-item.size.y/2,0},normal{0,-1,0};
     if(!container) {
         local.y-=.011; // front of the chassis panel for an unknown saved port
         const auto& device=snap_->devices[dev];bool mounted=rack_container(*snap_,dev)>=0;
@@ -109,13 +124,13 @@ bool PktRenderer::cable_endpoint3d(const std::vector<Item3D>& items,int dev,cons
             if(dev<int(net_->devices.size()) && p<net_->devices[dev].ifaces.size() && normalize_interface_name(net_->devices[dev].ifaces[p].name)==normalize_interface_name(name))port_name=name;
             if(!name.empty() && normalize_interface_name(port_name)==normalize_interface_name(name)) {
                 if(layout[p].radio)return false;
-                local=layout[p].center;local.y-=.0065;break; // exact socket face
+                normal=layout[p].outward;local=layout[p].center+normal*.0065;break; // exact socket face
             }
         }
     }
     local={local.x*item.transform.scale[0],local.y*item.transform.scale[1],local.z*item.transform.scale[2]};
     anchor=vec(item.transform.position)+rotate3(local,item.transform.rotation);
-    outward=rotate3({0,-1,0},item.transform.rotation);return true;
+    outward=rotate3(normal,item.transform.rotation);return true;
 }
 bool PktRenderer::debug_port_anchor3d(int dev,const std::string& port,Vec3& point) const {Vec3 outward;return cable_endpoint3d(scene_items3d(),dev,port,point,outward);}
 namespace {

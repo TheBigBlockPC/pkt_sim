@@ -1,7 +1,7 @@
 # C++ architecture — class plan
 
 Component layout. Each of the three engines is its own shared object; the app
-links all of them. All three are done and verified (see README_cpp.md).
+links all of them. All three are done and verified (see [the C++ guide](../README_cpp.md)).
 
 ```
 libpkt_reader.so    (reader)     pkt::Document → Snapshot → Device/Link/Port/Note/Physical
@@ -127,6 +127,17 @@ The renderer owns view/camera/selection, GL textures and timed packet animations
 user input.
 
 ## app/pkt_app
+
+`pkt_project` also owns native device descriptors: validated `.ptdev` ZIP/JSON
+definitions, a catalog, and bounded Lua callbacks. The reader model carries an
+explicit immutable definition, portable package bytes and per-instance state;
+imported Packet Tracer scripts stay inert. `pkt_device_ui.cpp` renders the
+declared controls and dispatches actions through transactional project methods.
+Power/interface changes rebuild the simulator through its existing revision
+tracking, while CLI inspection and scene-only edits preserve active traffic.
+The 3D renderer uses the same descriptor port coordinates for visible sockets
+and cable endpoints. CMake packages the editable sources into runtime assets;
+the Windows installer and CPack include those generated archives.
 
 Loads a `.pkt` (reader), picks a snapshot, builds the `Simulator`, and runs the
 `PktRenderer` main loop. Command line: file path + `--smoke N` (render N

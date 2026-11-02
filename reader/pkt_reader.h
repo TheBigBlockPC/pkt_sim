@@ -68,12 +68,14 @@ void pkt_reader_free_string(char* s);
 
 #ifdef __cplusplus
 #include <optional>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
 
 namespace pkt {
+struct DeviceDescriptor;
 
 // A hardware port object (MODULE/SLOT/.../PORT). Only explicit saved fields are
 // kept; named interfaces retain the evidence used to map hardware to IOS.
@@ -113,6 +115,10 @@ struct Device {
     std::string model;        // ENGINE/TYPE @model (2911, 2960-24TT, ...)
     std::string system_name;  // ENGINE/SYS_NAME
     std::string power;        // ENGINE/POWER
+    // Explicit native descriptor attachment; imported PKT scripts remain inert.
+    std::vector<uint8_t> descriptor_package;
+    std::string descriptor_state;
+    std::shared_ptr<const DeviceDescriptor> descriptor;
     std::optional<std::pair<double, double>> position; // WORKSPACE/LOGICAL X/Y
     std::optional<std::pair<double, double>> physical_position; // CPUR scene coordinates
     std::string logical_icon, physical_icon; // keys into Snapshot::images

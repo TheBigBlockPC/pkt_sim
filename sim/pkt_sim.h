@@ -9,6 +9,7 @@
 #pragma once
 
 #include <cstdint>
+#include <cstring>
 #include <map>
 #include <queue>
 #include <string>
@@ -22,7 +23,7 @@ std::string normalize_interface_name(const std::string& name);
 // ---------------------------------------------------------------- addresses --
 struct MacAddr {
     uint8_t b[6] = {0, 0, 0, 0, 0, 0};
-    bool operator==(const MacAddr& o) const { return 0 == __builtin_memcmp(b, o.b, 6); }
+    bool operator==(const MacAddr& o) const { return 0 == std::memcmp(b, o.b, 6); }
     bool operator!=(const MacAddr& o) const { return !(*this == o); }
     bool is_zero() const { for (int i = 0; i < 6; ++i) if (b[i]) return false; return true; }
     static MacAddr broadcast() { MacAddr m; for (int i = 0; i < 6; ++i) m.b[i] = 0xff; return m; }
@@ -113,6 +114,7 @@ struct SimInterface {
     Ipv4Addr gateway;
     bool up = false;
     bool admin_up = true; // configured state, independent of device power/carrier
+    bool management = false; // console/auxiliary/USB never forward data
     int peer = -1; // peer interface global id (across the link), -1 if none
     int parent = -1; // >=0: 802.1Q subinterface riding on physical port `parent`
     int64_t link_delay_us = 0; // propagation delay of the attached cable
@@ -155,6 +157,7 @@ struct NatEntry {
     uint16_t out_port;
     int64_t created = 0;
     uint64_t packets = 0;
+    uint8_t protocol = 0;
 };
 
 // -------------------------------------------------------------------- device -

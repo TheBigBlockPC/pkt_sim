@@ -100,6 +100,7 @@ void PktRenderer::set_3d_view(bool on) {
 }
 Vec3 PktRenderer::device_size3d(int dev) const {
     const auto& d=snap_->devices[dev];auto family=device_family(d.kind,d.model);
+    if(d.descriptor)return {d.descriptor->size[0],d.descriptor->size[1],d.descriptor->size[2]};
     if(rack_container(*snap_,dev)>=0)return {.483,.38,rack_device_units(d)*rack_unit_height-.004};
     if(family==DeviceFamily::Switch || family==DeviceFamily::MultilayerSwitch)return {.49,.30,.07};
     if(family==DeviceFamily::Router || family==DeviceFamily::Firewall)return {.43,.30,.10};
@@ -350,15 +351,31 @@ void PktRenderer::draw_scene3d() {
                 if(server){material(.08f,.10f,.13f);for(int drive=0;drive<4;++drive)box({size.x*.8,.013,.035},{0,-size.y/2-.012,size.z*.3-drive*.055});}
             }
             // Every saved hardware port gets its own socket; kind controls shape/color.
+            if(d.descriptor) {
+                for(const char* panel:{"front","rear"}) {
+                    const auto texture=descriptor_texture(*d.descriptor,d.descriptor->hardware.at("physical").at("panels").at(panel).get<std::string>());
+                    if(!texture.id)continue;
+                    const bool front=std::string(panel)=="front";double y=(front?-1:1)*(size.y/2+.0061),x=size.x/2,z=size.z/2;
+                    glEnable(GL_TEXTURE_2D);glBindTexture(GL_TEXTURE_2D,texture.id);material(1,1,1);
+                    glBegin(GL_QUADS);glNormal3d(0,front?-1:1,0);
+                    if(front){glTexCoord2d(0,1);glVertex3d(-x,y,-z);glTexCoord2d(1,1);glVertex3d(x,y,-z);glTexCoord2d(1,0);glVertex3d(x,y,z);glTexCoord2d(0,0);glVertex3d(-x,y,z);}
+                    else {glTexCoord2d(0,1);glVertex3d(x,y,-z);glTexCoord2d(1,1);glVertex3d(-x,y,-z);glTexCoord2d(1,0);glVertex3d(-x,y,z);glTexCoord2d(0,0);glVertex3d(x,y,z);}
+                    glEnd();glDisable(GL_TEXTURE_2D);
+                }
+            }
             const auto& ports=d.ports;auto layout=port_layout3d(item.device,size);
             for(size_t n=0;n<ports.size();++n) {
                 const auto& port=ports[n];const auto& visual=layout[n];auto p=visual.center;double pw=visual.width,ph=visual.height;
                 bool fiber=port.kind.find("Fiber")!=std::string::npos,serial=port.kind.find("Serial")!=std::string::npos,usb=port.kind.find("USB")!=std::string::npos;
                 if(visual.radio){material(.14f,.17f,.2f);tube({p.x,p.y,size.z/2},p,.007);continue;}
                 if(fiber)material(.18f,.7f,.67f);else if(serial)material(.4f,.7f,.8f);else if(usb)material(.6f,.63f,.66f);else material(.06f,.08f,.10f);
-                box({pw,.013,ph},p);
-                if(!fiber && !serial && !usb){material(.7f,.56f,.27f);box({pw*.6,.003,ph*.12},{p.x,p.y-.008,p.z+ph*.25});}
-                material(d.power=="false"?.45f:.3f,d.power=="false"?.12f:.9f,.2f);box({.004,.005,.004},{p.x+pw*.48,p.y-.01,p.z+ph*.45});
+                Vec3 socket_size{pw,.013,ph};
+                if(std::abs(visual.outward.x)>.5)socket_size={.013,pw,ph};
+                if(std::abs(visual.outward.z)>.5)socket_size={pw,ph,.013};
+                box(socket_size,p);
+                if(!fiber && !serial && !usb){material(.7f,.56f,.27f);box({pw*.6,.003,ph*.12},p+visual.outward*.008+Vec3{0,0,ph*.25});}
+                bool off=d.power=="false" || port.power=="false";
+                material(off?.45f:.3f,off?.12f:.9f,.2f);box({.004,.005,.004},p+visual.outward*.01+Vec3{pw*.48,0,ph*.45});
             }
             if(item.device==selected_ || item.device==hover_)outline(size*1.08);
         }

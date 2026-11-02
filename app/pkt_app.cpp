@@ -19,11 +19,14 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 
 int main(int argc, char** argv) {
     std::string path;
+    std::string example_id;
+    bool list_examples=false;
     int first_option=1;
     if(argc>1 && argv[1][0]!='-'){path=argv[1];first_option=2;}
     int smoke = -1;
@@ -35,7 +38,9 @@ int main(int argc, char** argv) {
     float hop=1.2f;
     int screenshot_frames=6;
     for (int i = first_option; i < argc; ++i) {
-        if(std::strcmp(argv[i],"--file-dialog")==0)file_dialog=true;
+        if(std::strcmp(argv[i],"--example")==0 && i+1<argc)example_id=argv[++i];
+        else if(std::strcmp(argv[i],"--list-examples")==0)list_examples=true;
+        else if(std::strcmp(argv[i],"--file-dialog")==0)file_dialog=true;
         else if(std::strcmp(argv[i],"--physical")==0)physical=true;
         else if(std::strcmp(argv[i],"--3d")==0){physical=true;three_d=true;}
         else if(std::strcmp(argv[i],"--location")==0 && i+1<argc)location=argv[++i];
@@ -53,6 +58,8 @@ int main(int argc, char** argv) {
         else if (std::strcmp(argv[i], "--screenshot") == 0 && i + 1 < argc)
             screenshot = argv[++i];
     }
+    if(list_examples){for(const auto& example:pkt::project_examples())std::printf("%s\t%s\n",example.id.c_str(),example.title.c_str());return 0;}
+    if(!example_id.empty() && !path.empty()){std::fprintf(stderr,"Choose a network file or --example, not both.\n");return 2;}
 
     pkt::NetworkProject project;
     try{if(!path.empty())project.open(path);}
@@ -66,6 +73,12 @@ int main(int argc, char** argv) {
     if (!r.init(title, 1600, 950)) {
         std::fprintf(stderr, "GLFW init failed (no display?)\n");
         return 1;
+    }
+    if(!example_id.empty()) {
+        try {
+            project.load_example(example_id,r.device_catalog());sim.build_from(project.snapshot());sim.start_dhcp_clients();
+            if(pkt::project_example(example_id).physical_3d){physical=true;three_d=true;}
+        }catch(const std::exception& error){std::fprintf(stderr,"example failed: %s\n",error.what());return 2;}
     }
     r.set_scene(sim.net(), doc.snapshots[0],path);
     r.set_project(project);

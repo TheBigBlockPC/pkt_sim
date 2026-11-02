@@ -4,7 +4,6 @@
 #include <filesystem>
 #include <iostream>
 #include <stdexcept>
-#include <unistd.h>
 using namespace pkt;
 static void check(bool ok,const char* why){if(!ok)throw std::runtime_error(why);}
 static void address(NetworkProject& p,int d,int i,const char* ip,const char* mask="255.255.255.0",const char* gateway="") {
@@ -88,7 +87,9 @@ static void static_routing() {
 static void imported_configuration() {
 #ifdef PKT_TEST_SOURCE_DIR
     for(const char* filename:{"enterprise-network.pkt","4 Campus network design.pkt","4 Campus network design2.pkt","ptre_test.pkt","samples/smart-home.pkt"}) {
-        NetworkProject p;p.open((std::filesystem::path(PKT_TEST_SOURCE_DIR)/filename).string());
+        auto path=std::filesystem::path(PKT_TEST_SOURCE_DIR)/filename;
+        if(!std::filesystem::exists(path)){std::cout<<"SKIP missing fixture: "<<filename<<'\n';continue;}
+        NetworkProject p;p.open(path.string());
         SimNetwork net;net.build_from(p.snapshot());bool edited=false;
         bool has_router=std::any_of(net.devices.begin(),net.devices.end(),[](const auto& d){return d.role==Role::Router;});
         for(const auto& d:net.devices) {

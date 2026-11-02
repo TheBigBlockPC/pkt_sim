@@ -1,0 +1,63 @@
+{
+  "physical": {
+    "mount": "desktop",
+    "rack_units": 0,
+    "dimensions_mm": {
+      "width": 60,
+      "height": 185,
+      "depth": 124
+    },
+    "panels": {
+      "front": "assets/front.svg",
+      "rear": "assets/rear.svg"
+    },
+    "geometry_notes": "Original schematic artwork; normalized port positions are approximate, not measured mechanical drawings. Only listed fixed network and serial-management connectors are modeled; power sockets, storage USB and expansion modules are omitted."
+  },
+  "specifications": {
+    "docsis_version": "3.0",
+    "downstream_channels": 16,
+    "upstream_channels": 4,
+    "ram_mb": 128,
+    "flash_mb": 8,
+    "wifi": false,
+    "voice": false
+  },
+  "ports": [
+    {
+      "id": "Ethernet1",
+      "medium": "ethernet",
+      "connector": "rj45",
+      "role": "lan",
+      "position": {
+        "panel": "rear",
+        "u": 0.5,
+        "v": 0.44
+      },
+      "capabilities": {
+        "speeds_mbps": [
+          10,
+          100,
+          1000
+        ],
+        "auto_negotiation": true,
+        "poe": false
+      }
+    },
+    {
+      "id": "Cable1",
+      "medium": "coax",
+      "connector": "f-type",
+      "role": "wan",
+      "position": {
+        "panel": "rear",
+        "u": 0.5,
+        "v": 0.72
+      },
+      "capabilities": {
+        "standard": "DOCSIS 3.0",
+        "downstream_channels": 16,
+        "upstream_channels": 4
+      }
+    }
+  ]
+}

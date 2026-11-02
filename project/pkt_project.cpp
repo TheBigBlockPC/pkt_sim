@@ -2,7 +2,14 @@
 #include "pkt_sim.h"
 #include "pkt_device_config.h"
 #include <algorithm>
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <windows.h>
+#else
 #include <arpa/inet.h>
+#include <unistd.h>
+#endif
 #include <cerrno>
 #include <cctype>
 #include <cmath>
@@ -13,7 +20,8 @@
 #include <set>
 #include <sstream>
 #include <stdexcept>
-#include <unistd.h>
+#include <random>
+#include <system_error>
 
 namespace pkt {
 namespace {
@@ -69,6 +77,34 @@ void embed_references(Document& doc,const std::string& source) {
     }
 }
 void atomic_write(const std::filesystem::path& path,const std::string& bytes) {
+#ifdef _WIN32
+    // CREATE_NEW reserves a sibling file; replacement must also work when saving
+    // an existing project (std::filesystem::rename does not replace on Windows).
+    std::random_device random;
+    std::filesystem::path temp;
+    HANDLE file=INVALID_HANDLE_VALUE;
+    for(int attempt=0;attempt<100;++attempt) {
+        temp=path;temp+=L".tmp."+std::to_wstring(random());
+        file=CreateFileW(temp.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
+        if(file!=INVALID_HANDLE_VALUE)break;
+        if(GetLastError()!=ERROR_FILE_EXISTS)throw std::system_error(GetLastError(),std::system_category(),"Cannot create project file");
+    }
+    require(file!=INVALID_HANDLE_VALUE,"Cannot reserve a temporary project file");
+    try {
+        size_t offset=0;
+        while(offset<bytes.size()) {
+            DWORD written=0,chunk=DWORD(std::min<size_t>(bytes.size()-offset,1024*1024));
+            if(!WriteFile(file,bytes.data()+offset,chunk,&written,nullptr) || !written)
+                throw std::system_error(GetLastError(),std::system_category(),"Could not write project");
+            offset+=written;
+        }
+        if(!FlushFileBuffers(file))throw std::system_error(GetLastError(),std::system_category(),"Could not flush project");
+        BOOL closed=CloseHandle(file);file=INVALID_HANDLE_VALUE;
+        if(!closed)throw std::system_error(GetLastError(),std::system_category(),"Could not close project");
+        if(!MoveFileExW(temp.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))
+            throw std::system_error(GetLastError(),std::system_category(),"Could not replace project");
+    }catch(...){if(file!=INVALID_HANDLE_VALUE)CloseHandle(file);std::error_code ec;std::filesystem::remove(temp,ec);throw;}
+#else
     std::string pattern=path.string()+".tmp.XXXXXX";std::vector<char> temp(pattern.begin(),pattern.end());temp.push_back(0);
     int fd=mkstemp(temp.data());require(fd>=0,"Cannot create project file: "+std::string(std::strerror(errno)));
     try {
@@ -78,6 +114,7 @@ void atomic_write(const std::filesystem::path& path,const std::string& bytes) {
         int result=::close(fd);fd=-1;require(result==0,"Could not close project file");
         std::filesystem::rename(temp.data(),path);
     }catch(...){if(fd>=0)::close(fd);std::error_code ec;std::filesystem::remove(temp.data(),ec);throw;}
+#endif
 }
 Port port(std::string name,std::string kind){Port p;p.name=std::move(name);p.kind=std::move(kind);p.power="true";return p;}
 bool copper(const Port& p){return p.kind.find("Copper")!=std::string::npos;}
@@ -91,13 +128,13 @@ void reindex(Snapshot& s) {
 }
 }
 const char* device_template_name(DeviceTemplate t){switch(t){case DeviceTemplate::PC:return "PC";case DeviceTemplate::Laptop:return "Laptop";case DeviceTemplate::Server:return "Server";case DeviceTemplate::Switch:return "Switch";case DeviceTemplate::Router:return "Router";case DeviceTemplate::AccessPoint:return "Access point";}return "Device";}
-const char* cable_name(CableKind t){switch(t){case CableKind::Straight:return "Copper straight-through";case CableKind::CrossOver:return "Copper crossover";case CableKind::Fiber:return "Fiber";case CableKind::SerialDCE:return "Serial DCE";case CableKind::SerialDTE:return "Serial DTE";case CableKind::Console:return "Console";}return "Cable";}
+const char* cable_name(CableKind t){switch(t){case CableKind::Straight:return "Copper straight-through";case CableKind::CrossOver:return "Copper crossover";case CableKind::Fiber:return "Fiber";case CableKind::SerialDCE:return "Serial DCE";case CableKind::SerialDTE:return "Serial DTE";case CableKind::Console:return "Console";case CableKind::Coax:return "Coaxial";}return "Cable";}
 NetworkProject::NetworkProject(){create();}
 void NetworkProject::create(const std::string& name) {
     document_={};document_.profile="native";document_.root_tag="NETSIM";document_.version="1";
     Snapshot s;s.role="Network";s.version="1";LogicalCluster root;root.id="root";root.name="Logical workspace";s.clusters.push_back(root);
     PhysicalNode room;room.name="Lab";room.kind="3";room.uuid="native:lab";room.uuid_path={room.uuid};s.physical.nodes.push_back(room);s.physical.roots={0};
-    document_.snapshots.push_back(std::move(s));name_=name;path_.clear();asset_source_.clear();package_files_.clear();scene_={};undo_.clear();redo_.clear();dirty_=false;++revision_;++simulation_revision_;++asset_revision_;
+    document_.snapshots.push_back(std::move(s));name_=name;path_.clear();asset_source_.clear();example_id_.clear();package_files_.clear();scene_={};undo_.clear();redo_.clear();dirty_=false;++revision_;++simulation_revision_;++asset_revision_;
 }
 void NetworkProject::open(const std::string& path) {
     auto text=read_file(path);Document next;ProjectFiles files;std::string name=std::filesystem::path(path).stem().string();
@@ -118,7 +155,7 @@ void NetworkProject::open(const std::string& path) {
         auto found=next_scene.devices.find(next.snapshots[0].devices[d].ref_id);
         if(found!=next_scene.devices.end())found->second=rack_transform(next.snapshots[0],int(d),imported_slots);
     }
-    document_=std::move(next);scene_=std::move(next_scene);package_files_=std::move(files);name_=name;path_=std::filesystem::absolute(path).string();asset_source_=path_;undo_.clear();redo_.clear();dirty_=false;++revision_;++simulation_revision_;++asset_revision_;
+    document_=std::move(next);scene_=std::move(next_scene);package_files_=std::move(files);name_=name;path_=std::filesystem::absolute(path).string();asset_source_=path_;example_id_.clear();undo_.clear();redo_.clear();dirty_=false;++revision_;++simulation_revision_;++asset_revision_;
 }
 void NetworkProject::save(const std::string& path) {
     auto file=std::filesystem::absolute(path);
@@ -134,21 +171,14 @@ void NetworkProject::save(const std::string& path) {
     // Scene-only edits cannot be represented by the standalone network format.
     require(ext==".ptre" || (scene_.cubes.empty() && scene_.devices.empty() && scene_.floors.empty()),"Save as .ptre to retain 3D scene objects and transforms");
     atomic_write(file,ext==".ptre"?encode_ptre(portable,title,files):encode_project(portable,title));name_=title;path_=file.string();dirty_=false;
+    if(is_example()){example_id_.clear();++revision_;}
 }
 void NetworkProject::checkpoint(bool simulation,bool assets){undo_.push_back({snapshot(),scene_,simulation,assets});if(undo_.size()>24)undo_.erase(undo_.begin());redo_.clear();}
 void NetworkProject::changed(bool simulation,bool assets){dirty_=true;++revision_;if(simulation)++simulation_revision_;if(assets)++asset_revision_;}
 void NetworkProject::undo(){if(undo_.empty())return;bool simulation=undo_.back().simulation,assets=undo_.back().assets;redo_.push_back({snapshot(),scene_,simulation,assets});document_.snapshots[0]=std::move(undo_.back().snapshot);scene_=std::move(undo_.back().scene);undo_.pop_back();changed(simulation,assets);}
 void NetworkProject::redo(){if(redo_.empty())return;bool simulation=redo_.back().simulation,assets=redo_.back().assets;undo_.push_back({snapshot(),scene_,simulation,assets});document_.snapshots[0]=std::move(redo_.back().snapshot);scene_=std::move(redo_.back().scene);redo_.pop_back();changed(simulation,assets);}
 int NetworkProject::add_device(DeviceTemplate t,double x,double y,const std::string& cluster,int container) {
-    require(std::isfinite(x) && std::isfinite(y),"Invalid device position");
-    if(container<0 && !snapshot().physical.roots.empty())container=snapshot().physical.roots[0];
-    int new_slot=0;std::vector<int> existing_slots;
-    if(container>=0 && container<int(snapshot().physical.nodes.size()) && snapshot().physical.nodes[container].kind=="4") {
-        Device candidate;candidate.kind=device_template_name(t);int units=rack_device_units(candidate);
-        new_slot=available_rack_slot(snapshot(),container,units,std::clamp(1+int(std::round((y-70)/rack_map_unit)),1,rack_capacity-units+1));
-        require(new_slot>0,"Rack is full: no available units for this component");existing_slots=rack_layout(snapshot());
-    }
-    checkpoint();auto& s=document_.snapshots[0];if(new_slot)apply_rack_layout(s,existing_slots,container);
+    const auto& s=snapshot();
     Device d;d.index=int(s.devices.size());d.kind=device_template_name(t);if(t==DeviceTemplate::PC)d.kind="Pc";if(t==DeviceTemplate::AccessPoint)d.kind="AccessPoint";
     d.model="Generic "+std::string(device_template_name(t));d.power="true";d.position={{x,y}};d.physical_position=d.position;d.cluster=cluster;
     int id=1;while(std::any_of(s.devices.begin(),s.devices.end(),[&](const Device& v){return v.ref_id=="native:"+std::to_string(id);})){++id;}
@@ -163,6 +193,41 @@ int NetworkProject::add_device(DeviceTemplate t,double x,double y,const std::str
     if(t==DeviceTemplate::PC || t==DeviceTemplate::Laptop || t==DeviceTemplate::Server) {
         for(int n=10;n<255;++n){std::string ip="192.168.1."+std::to_string(n);bool used=false;for(auto& v:s.devices)for(auto& p:v.ports)if(p.ip==ip)used=true;if(!used){d.ports[0].ip=ip;d.ports[0].subnet="255.255.255.0";break;}}
     }
+    return insert_device(std::move(d),x,y,cluster,container);
+}
+int NetworkProject::add_device(std::shared_ptr<const DeviceDescriptor> descriptor,double x,double y,const std::string& cluster,int container) {
+    require(bool(descriptor),"Choose a device from the catalog");
+    Device d;d.descriptor=std::move(descriptor);d.descriptor_package=d.descriptor->package;
+    d.descriptor_state=descriptor_startup(*d.descriptor).dump();
+    d.kind=d.descriptor->kind=="switch"?"Switch":d.descriptor->kind=="router"?"Router":"Modem";
+    d.model=d.descriptor->model;d.system_name=DescriptorJson::parse(d.descriptor_state).at("hostname").get<std::string>();
+    const auto state=DescriptorJson::parse(d.descriptor_state);d.power=state.at("powered").get<bool>()?"true":"false";
+    for(const auto& source:d.descriptor->ports) {
+        auto value=port(source.id,source.kind);value.name_source="device descriptor";value.module_model=d.model;
+        value.power=state.at("ports").at(source.id).at("admin_up").get<bool>()?"true":"false";
+        if(source.speed_mbps)value.speed=std::to_string(int(source.speed_mbps));
+        d.ports.push_back(std::move(value));
+    }
+    return insert_device(std::move(d),x,y,cluster,container);
+}
+int NetworkProject::insert_device(Device d,double x,double y,const std::string& cluster,int container) {
+    require(std::isfinite(x) && std::isfinite(y) && std::abs(x)<1e9 && std::abs(y)<1e9,"Invalid device position");
+    require(snapshot().devices.size()<10000,"Too many devices");
+    if(container<0 && !snapshot().physical.roots.empty())container=snapshot().physical.roots[0];
+    require(container>=-1 && container<int(snapshot().physical.nodes.size()),"Invalid physical container");
+    int new_slot=0;std::vector<int> existing_slots;
+    if(container>=0 && snapshot().physical.nodes[container].kind=="4") {
+        require(!d.descriptor || d.descriptor->rack_units>0,"Desktop equipment cannot be placed on rack rails");
+        int units=rack_device_units(d);
+        new_slot=available_rack_slot(snapshot(),container,units,std::clamp(1+int(std::round((y-70)/rack_map_unit)),1,rack_capacity-units+1));
+        require(new_slot>0,"Rack is full: no available units for this component");existing_slots=rack_layout(snapshot());
+    }
+    checkpoint();auto& s=document_.snapshots[0];if(new_slot)apply_rack_layout(s,existing_slots,container);
+    d.index=int(s.devices.size());d.position={{x,y}};d.physical_position=d.position;d.cluster=cluster;
+    int id=1;while(std::any_of(s.devices.begin(),s.devices.end(),[&](const Device& v){return v.ref_id=="native:"+std::to_string(id);})){++id;}
+    d.ref_id="native:"+std::to_string(id);
+    if(d.name.empty())d.name=d.model+" "+std::to_string(id);
+    while(std::any_of(s.devices.begin(),s.devices.end(),[&](const Device& v){return v.name==d.name;}))d.name+="_";
     if(new_slot)d.physical_position={{160,70+(new_slot-1)*rack_map_unit}};
     s.devices.push_back(std::move(d));
     PhysicalPlacement placement;placement.device_index=int(s.devices.size())-1;
@@ -185,15 +250,43 @@ std::vector<ProjectPort> NetworkProject::ports(int device) const {
 bool NetworkProject::port_accepts(int device,int p,CableKind cable) const {
     if(device<0 || device>=int(snapshot().devices.size()) || p<0 || p>=int(snapshot().devices[device].ports.size()))return false;
     const auto& v=snapshot().devices[device].ports[p];
-    switch(cable){case CableKind::Straight:case CableKind::CrossOver:return copper(v);case CableKind::Fiber:return fiber(v);case CableKind::SerialDCE:case CableKind::SerialDTE:return serial(v);case CableKind::Console:return v.kind=="eConsole" || v.kind=="eRS232";}return false;
+    switch(cable){case CableKind::Straight:case CableKind::CrossOver:return copper(v);case CableKind::Fiber:return fiber(v);case CableKind::SerialDCE:case CableKind::SerialDTE:return serial(v);case CableKind::Console:return v.kind=="eConsole" || v.kind=="eRS232";case CableKind::Coax:return v.kind=="eCoaxial";}return false;
 }
 int NetworkProject::connect(int a,int ap,int b,int bp,CableKind type) {
     require(a!=b,"Connect two different devices");require(port_accepts(a,ap,type) && port_accepts(b,bp,type),"Cable does not match the selected ports");
     auto left=ports(a),right=ports(b);require(!left[ap].occupied && !right[bp].occupied,"A selected port is already connected");
     if(type==CableKind::Console)require(snapshot().devices[a].ports[ap].kind!=snapshot().devices[b].ports[bp].kind,"Console cables connect RS232 to Console0");
     checkpoint();auto& s=document_.snapshots[0];Link l;l.index=int(s.links.size());l.source=a;l.target=b;l.from_ref=s.devices[a].ref_id;l.to_ref=s.devices[b].ref_id;l.from_port=left[ap].name;l.to_port=right[bp].name;l.recognized=true;l.functional="true";
-    switch(type){case CableKind::Straight:l.kind="eCopper";l.cable_type="eStraightThrough";break;case CableKind::CrossOver:l.kind="eCopper";l.cable_type="eCrossOver";break;case CableKind::Fiber:l.kind="eFiber";l.cable_type="eFiber";break;case CableKind::SerialDCE:l.kind="eSerial";l.cable_type="eDCE";break;case CableKind::SerialDTE:l.kind="eSerial";l.cable_type="eDTE";break;case CableKind::Console:l.kind="eConsole";l.cable_type="eConsole";break;}
+    switch(type){case CableKind::Straight:l.kind="eCopper";l.cable_type="eStraightThrough";break;case CableKind::CrossOver:l.kind="eCopper";l.cable_type="eCrossOver";break;case CableKind::Fiber:l.kind="eFiber";l.cable_type="eFiber";break;case CableKind::SerialDCE:l.kind="eSerial";l.cable_type="eDCE";break;case CableKind::SerialDTE:l.kind="eSerial";l.cable_type="eDTE";break;case CableKind::Console:l.kind="eConsole";l.cable_type="eConsole";break;case CableKind::Coax:l.kind="eCoaxial";l.cable_type="eCoaxial";break;}
     s.links.push_back(l);changed();return l.index;
+}
+void NetworkProject::device_action(int dev,const std::string& action,const std::string& target) {
+    require(dev>=0 && dev<int(snapshot().devices.size()),"Device no longer exists");
+    const auto& current=snapshot().devices[dev];auto state=descriptor_interact(current,action,target);
+    Device next=current;next.power=state.at("powered").get<bool>()?"true":"false";
+    next.system_name=state.at("hostname").get<std::string>();next.descriptor_state=state.dump();
+    // A final interface stanza overrides previous shutdown commands without
+    // touching addresses, VLANs, routes or unsupported imported commands.
+    auto previous=device_configuration(current);
+    if(!next.running_config.empty() && next.running_config.back()=="end")next.running_config.pop_back();
+    bool simulation=next.power!=current.power;
+    for(size_t i=0;i<next.ports.size();++i) {
+        bool up=state.at("ports").at(next.ports[i].name).at("admin_up").get<bool>();
+        next.ports[i].power=up?"true":"false";
+        if(up!=previous.interfaces[i].enabled) {
+            simulation=true;
+            if(next.kind=="Router" || next.kind=="Switch") {
+                next.running_config.push_back("!");next.running_config.push_back("interface "+next.ports[i].name);
+                next.running_config.push_back(up?" no shutdown":" shutdown");next.running_config.push_back("!");
+            }
+        }
+    }
+    if(!current.running_config.empty() && current.running_config.back()=="end")next.running_config.push_back("end");
+    checkpoint(simulation);document_.snapshots[0].devices[dev]=std::move(next);changed(simulation);
+}
+std::string NetworkProject::device_command(int dev,const std::string& command) const {
+    require(dev>=0 && dev<int(snapshot().devices.size()),"Device no longer exists");
+    return descriptor_cli(snapshot().devices[dev],command);
 }
 void NetworkProject::disconnect(int link){require(link>=0 && link<int(snapshot().links.size()),"Cable no longer exists");checkpoint();auto& s=document_.snapshots[0];s.links.erase(s.links.begin()+link);reindex(s);changed();}
 void NetworkProject::remove_device(int dev) {

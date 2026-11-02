@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 160">
+<title>Cisco WS-C2960-24TT-L front schematic</title>
+<rect x="1" y="1" width="1198" height="158" rx="8" fill="#243a4c" stroke="#8ba7ba"/>
+<text x="16" y="24" font-family="sans-serif" font-size="14" fill="#e1edf5">WS-C2960-24TT-L | front</text>
+<rect x="135.0" y="65.0" width="18" height="14" fill="#0e1821" stroke="#78d5ba"/>
+<text x="144.0" y="94.0" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#e1edf5">Fa0/1</text>
+<rect x="135.0" y="109.8" width="18" height="14" fill="#0e1821" stroke="#78d5ba"/>
+<text x="144.0" y="138.8" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#e1edf5">Fa0/2</text>
+<rect x="205.91" y="65.0" width="18" height="14" fill="#0e1821" stroke="#78d5ba"/>
+<text x="214.91" y="94.0" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#e1edf5">Fa0/3</text>
+<rect x="205.91" y="109.8" width="18" height="14" fill="#0e1821" stroke="#78d5ba"/>
+<text x="214.91" y="138.8" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#e1edf5">Fa0/4</text>
+<rect x="276.82" y="65.0" width="18" height="14" fill="#0e1821" stroke="#78d5ba"/>
+<text x="285.82" y="94.0" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#e1edf5">Fa0/5</text>
+<rect x="276.82" y="109.8" width="18" height="14" fill="#0e1821" stroke="#78d5ba"/>
+<text x="285.82" y="138.8" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#e1edf5">Fa0/6</text>
+<rect x="347.72" y="65.0" width="18" height="14" fill="#0e1821" stroke="#78d5ba"/>
+<text x="356.72" y="94.0" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#e1edf5">Fa0/7</text>
+<rect x="347.72" y="109.8" width="18" height="14" fill="#0e1821" stroke="#78d5ba"/>
+<text x="356.72" y="138.8" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#e1edf5">Fa0/8</text>
+<rect x="418.63" y="65.0" width="18" height="14" fill="#0e1821" stroke="#78d5ba"/>
+<text x="427.63" y="94.0" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#e1edf5">Fa0/9</text>
+<rect x="418.63" y="109.8" width="18" height="14" fill="#0e1821" stroke="#78d5ba"/>
+<text x="427.63" y="138.8" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#e1edf5">Fa0/10</text>
+<rect x="489.54" y="65.0" width="18" height="14" fill="#0e1821" stroke="#78d5ba"/>
+<text x="498.54" y="94.0" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#e1edf5">Fa0/11</text>
+<rect x="489.54" y="109.8" width="18" height="14" fill="#0e1821" stroke="#78d5ba"/>
+<text x="498.54" y="138.8" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#e1edf5">Fa0/12</text>
+<rect x="560.46" y="65.0" width="18" height="14" fill="#0e1821" stroke="#78d5ba"/>
+<text x="569.46" y="94.0" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#e1edf5">Fa0/13</text>
+<rect x="560.46" y="109.8" width="18" height="14" fill="#0e1821" stroke="#78d5ba"/>
+<text x="569.46" y="138.8" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#e1edf5">Fa0/14</text>
+<rect x="631.37" y="65.0" width="18" height="14" fill="#0e1821" stroke="#78d5ba"/>
+<text x="640.37" y="94.0" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#e1edf5">Fa0/15</text>
+<rect x="631.37" y="109.8" width="18" height="14" fill="#0e1821" stroke="#78d5ba"/>
+<text x="640.37" y="138.8" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#e1edf5">Fa0/16</text>
+<rect x="702.28" y="65.0" width="18" height="14" fill="#0e1821" stroke="#78d5ba"/>
+<text x="711.28" y="94.0" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#e1edf5">Fa0/17</text>
+<rect x="702.28" y="109.8" width="18" height="14" fill="#0e1821" stroke="#78d5ba"/>
+<text x="711.28" y="138.8" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#e1edf5">Fa0/18</text>
+<rect x="773.18" y="65.0" width="18" height="14" fill="#0e1821" stroke="#78d5ba"/>
+<text x="782.18" y="94.0" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#e1edf5">Fa0/19</text>
+<rect x="773.18" y="109.8" width="18" height="14" fill="#0e1821" stroke="#78d5ba"/>
+<text x="782.18" y="138.8" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#e1edf5">Fa0/20</text>
+<rect x="844.09" y="65.0" width="18" height="14" fill="#0e1821" stroke="#78d5ba"/>
+<text x="853.09" y="94.0" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#e1edf5">Fa0/21</text>
+<rect x="844.09" y="109.8" width="18" height="14" fill="#0e1821" stroke="#78d5ba"/>
+<text x="853.09" y="138.8" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#e1edf5">Fa0/22</text>
+<rect x="915.0" y="65.0" width="18" height="14" fill="#0e1821" stroke="#78d5ba"/>
+<text x="924.0" y="94.0" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#e1edf5">Fa0/23</text>
+<rect x="915.0" y="109.8" width="18" height="14" fill="#0e1821" stroke="#78d5ba"/>
+<text x="924.0" y="138.8" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#e1edf5">Fa0/24</text>
+<rect x="1035.0" y="87.4" width="18" height="14" fill="#0e1821" stroke="#78d5ba"/>
+<text x="1044.0" y="116.4" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#e1edf5">Gi0/1</text>
+<rect x="1107.0" y="87.4" width="18" height="14" fill="#0e1821" stroke="#78d5ba"/>
+<text x="1116.0" y="116.4" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#e1edf5">Gi0/2</text>
+</svg>

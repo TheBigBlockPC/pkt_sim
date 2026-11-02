@@ -2,9 +2,17 @@ __pycache__/
 *.py[cod]
 .venv/
 artifacts/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
 
 # C++ build + backup artifacts
 build/
+/build-*/
+/out/
+/dist/
 cmake-build-*/
 backup/
 *.o
@@ -20,6 +28,11 @@ CMakeFiles/
 CMakeCache.txt
 cmake_install.cmake
 CTestTestfile.cmake
+Testing/
+CPackConfig.cmake
+CPackSourceConfig.cmake
+_CPack_Packages/
+install_manifest*.txt
 compile_commands.json
 build.ninja
 .ninja_deps
@@ -29,11 +42,24 @@ build.ninja
 imgui*.ini
 *.log
 /screenshots/
+/descriptor-ui.bmp
+/examples-ui.bmp
 
 # Packet Tracer and native project files
 *.[pP][kK][tT]
 *.ptre
 *.netsim
+*.ptdev
+*.[pP][kK][aA]
+
+# Generated packages stay ignored; editable device JSON/Lua/artwork are sources.
+/pkt-sim-*.zip
+*.tmp
+*.tmp.*
+
+# Legacy native regression fixtures. In-app examples are generated in C++.
+!/samples/basic-lan.netsim
+!/samples/network-configured.netsim
 
 # Vendor only the Dear ImGui subset used by CMakeLists.txt, plus its license.
 # Keep unused upstream examples/backends/fonts/tooling out of the repository.

@@ -1,9 +1,43 @@
 #include "pkt_crypto.h"
 
+#ifdef _WIN32
+#include <windows.h>
+#else
 #include <dlfcn.h>
+#endif
 #include <cstdlib>
 
 namespace pkt {
+namespace {
+void* load_library(const char* path) {
+#ifdef _WIN32
+    return reinterpret_cast<void*>(LoadLibraryA(path));
+#else
+    return dlopen(path,RTLD_NOW|RTLD_LOCAL);
+#endif
+}
+void close_library(void* library) {
+#ifdef _WIN32
+    FreeLibrary(static_cast<HMODULE>(library));
+#else
+    dlclose(library);
+#endif
+}
+void* library_symbol(void* library,const char* name) {
+#ifdef _WIN32
+    return reinterpret_cast<void*>(GetProcAddress(static_cast<HMODULE>(library),name));
+#else
+    return dlsym(library,name);
+#endif
+}
+std::string library_error() {
+#ifdef _WIN32
+    return "Windows error "+std::to_string(GetLastError());
+#else
+    const char* error=dlerror();return error?error:"dynamic loader failed";
+#endif
+}
+}
 
 const uint8_t TwofishEAX::KEY[16] = {
     0x89, 0x89, 0x89, 0x89, 0x89, 0x89, 0x89, 0x89,
@@ -15,46 +49,53 @@ const uint8_t TwofishEAX::NONCE[16] = {
 TwofishEAX::TwofishEAX() {
     // Library search order: explicit override, then the common runtime sonames.
     const char* override_ = std::getenv("PKT_LIBGCRYPT");
-    const char* candidates[] = {override_, "libgcrypt.so.20", "libgcrypt.so", nullptr};
+    const char* candidates[] = {override_,
+#ifdef _WIN32
+        "libgcrypt-20.dll", "libgcrypt.dll",
+#else
+        "libgcrypt.so.20", "libgcrypt.so",
+#endif
+        nullptr};
     for (int i = (override_ ? 0 : 1); candidates[i]; ++i) {
-        g_.lib = dlopen(candidates[i], RTLD_NOW | RTLD_LOCAL);
+        g_.lib = load_library(candidates[i]);
         if (g_.lib)
             break;
     }
     if (!g_.lib) {
-        const char* dlerr = dlerror();
         throw CryptoUnavailable(
-            std::string("Modern PKT files require Libgcrypt 1.8+. Install libgcrypt20 or set "
+            std::string("Modern PKT files require Libgcrypt 1.8+. Provide its runtime library or set "
                         "PKT_LIBGCRYPT to the library path. (") +
-            (dlerr ? dlerr : "dlopen failed") + ")");
+            library_error() + ")");
     }
     auto sym = [&](const char* name, void** slot) {
-        void* p = dlsym(g_.lib, name);
+        void* p = library_symbol(g_.lib, name);
         if (!p) {
-            const char* e = dlerror();
             std::string msg = std::string("Libgcrypt does not expose '") + name + "'";
-            if (e)
-                msg += std::string(": ") + e;
+            msg += ": " + library_error();
             throw CryptoUnavailable(msg);
         }
         *slot = p;
     };
-    sym("gcry_check_version", (void**)&g_.check_version);
-    sym("gcry_strerror", (void**)&g_.strerror);
-    sym("gcry_cipher_map_name", (void**)&g_.map_name);
-    sym("gcry_cipher_open", (void**)&g_.cipher_open);
-    sym("gcry_cipher_close", (void**)&g_.cipher_close);
-    sym("gcry_cipher_setkey", (void**)&g_.cipher_setkey);
-    sym("gcry_cipher_setiv", (void**)&g_.cipher_setiv);
-    sym("gcry_cipher_decrypt", (void**)&g_.cipher_decrypt);
-    sym("gcry_cipher_checktag", (void**)&g_.cipher_checktag);
-    if (!g_.check_version("1.8.0"))
-        throw CryptoUnavailable("Libgcrypt 1.8 or newer is required for EAX mode.");
+    try {
+        sym("gcry_check_version", (void**)&g_.check_version);
+        sym("gcry_strerror", (void**)&g_.strerror);
+        sym("gcry_cipher_map_name", (void**)&g_.map_name);
+        sym("gcry_cipher_open", (void**)&g_.cipher_open);
+        sym("gcry_cipher_close", (void**)&g_.cipher_close);
+        sym("gcry_cipher_setkey", (void**)&g_.cipher_setkey);
+        sym("gcry_cipher_setiv", (void**)&g_.cipher_setiv);
+        sym("gcry_cipher_decrypt", (void**)&g_.cipher_decrypt);
+        sym("gcry_cipher_checktag", (void**)&g_.cipher_checktag);
+        if (!g_.check_version("1.8.0"))
+            throw CryptoUnavailable("Libgcrypt 1.8 or newer is required for EAX mode.");
+    } catch (...) {
+        close_library(g_.lib);g_.lib=nullptr;throw;
+    }
 }
 
 TwofishEAX::~TwofishEAX() {
     if (g_.lib)
-        dlclose(g_.lib);
+        close_library(g_.lib);
 }
 
 void TwofishEAX::check_(unsigned int rc) const {
@@ -83,12 +124,12 @@ std::vector<uint8_t> TwofishEAX::decrypt(const std::vector<uint8_t>& envelope) c
         check_(g_.cipher_decrypt(handle, plaintext.data(), ct_len, ciphertext, ct_len));
         if (g_.cipher_checktag(handle, tag, 16))
             throw AuthenticationError("The modern PKT authentication tag did not verify.");
+        g_.cipher_close(handle);
         return plaintext;
     } catch (...) {
         g_.cipher_close(handle);
         throw;
     }
-    g_.cipher_close(handle);
 }
 
 } // namespace pkt

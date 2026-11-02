@@ -1,6 +1,6 @@
-# C++ port (spec_cpp.md)
+# C++ simulator
 
-A C++17 implementation of everything in `spec_cpp.md`: the Packet Tracer
+A C++17 implementation of the [original port brief](doc/design/cpp-port-brief.md): the Packet Tracer
 reader, a deterministic 7-layer network simulator, and an OpenGL/Dear ImGui
 renderer + UI. Each engine is a shared object (`.so`); `pkt_app` composes them.
 
@@ -17,9 +17,15 @@ renderer + UI. Each engine is a shared object (`.so`); `pkt_app` composes them.
 
 ## Build
 
+The [complete Linux and Windows source-build guide](doc/build-from-source.md)
+contains fresh-system dependency installation, official download links, command
+lines, test setup, packaging and troubleshooting. The commands here are a short
+reference for an already configured development machine.
+
 Requires g++, CMake, zlib, **Libgcrypt 1.8+** (runtime `libgcrypt.so.20`;
 the reader `dlopen`s it — no dev package needed), and **GLFW + OpenGL**
-(development packages) for the renderer.
+(development packages), libwebp development files, and Python 3.10+ for device
+packaging. Lua, the JSON parser and SVG rasterizer are vendored and built in.
 
 ```sh
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -28,6 +34,75 @@ cmake --build build
 
 Outputs: `build/lib/libpkt_{reader,sim,renderer}.so` and
 `build/bin/{pkt_inspect,pkt_sim_test,pkt_app}`.
+
+### Windows x64 build and portable ZIP
+
+Install [MSYS2](https://www.msys2.org/), then open its **UCRT64** terminal and
+install the build tools and Windows dependencies:
+
+```sh
+pacman -S --needed mingw-w64-ucrt-x86_64-gcc \
+  mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja \
+  mingw-w64-ucrt-x86_64-zlib mingw-w64-ucrt-x86_64-glfw \
+  mingw-w64-ucrt-x86_64-libgcrypt mingw-w64-ucrt-x86_64-libwebp \
+  mingw-w64-ucrt-x86_64-python
+```
+
+From PowerShell or Command Prompt in this repository, run:
+
+```bat
+build-windows.bat
+```
+
+This builds Release executables, runs the Windows regression tests, and creates:
+
+- `build/windows/portable/pkt_app.exe` with all required DLLs and `assets/`.
+- `build/windows/pkt-sim-windows-x64.zip`, containing the portable application.
+- `pkt_inspect.exe` and `pkt_sim_test.exe`, included as command-line tools.
+
+Copy or extract the **whole folder** to a Windows x64 machine, then open
+`pkt_app.exe`. MSYS2, Python and a compiler are not needed on the destination
+machine. Keep all DLLs and the `assets` directory beside the EXE. An OpenGL 3.2
+capable graphics driver is required. Libgcrypt and Libgpg-error are included so
+modern encrypted `.pkt` imports work without setting `PKT_LIBGCRYPT`.
+
+For a different MSYS2 installation, use
+`build-windows.bat -MsysRoot D:\msys64`. The PowerShell script also accepts
+`-BuildDir` and `-Jobs`. The supported native Windows build uses MSYS2 MinGW-w64.
+
+### Cross-compile Windows from Linux
+
+Use a MinGW-w64 GCC or LLVM-MinGW compiler and Windows x64 builds of zlib, GLFW,
+Libgcrypt, Libgpg-error and libwebp. Python 3.10+ must be available on the build
+host for packaging devices. `PKT_WINDOWS_PREFIX` points to a dependency prefix
+with `include`, `lib`, `bin` and optionally `share/licenses`. The MSYS2 **MINGW64**
+packages work with an MSVCRT toolchain; use **UCRT64** packages with a UCRT
+toolchain. Keep the C++ compiler and its runtime DLLs from the same distribution.
+GNU `objdump` is required to collect runtime dependencies (the normal Linux
+binutils build can read x64 PE files).
+
+```sh
+export PATH=/path/to/mingw/bin:$PATH
+cmake -S . -B build/windows -G Ninja \
+  -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/mingw-w64.cmake \
+  -DPKT_WINDOWS_PREFIX=/path/to/windows-deps \
+  -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+cmake --build build/windows --parallel
+cmake --install build/windows --prefix "$PWD/build/windows/portable"
+cpack --config build/windows/CPackConfig.cmake -B build/windows
+```
+
+If DLLs live elsewhere, set `PKT_WINDOWS_RUNTIME_DIR` to that directory.
+Packaging recursively collects imported dependency DLLs and also includes the
+dynamically loaded Libgcrypt DLL; it fails if a required runtime is missing.
+Windows system DLLs such as `opengl32.dll` are supplied by Windows.
+
+## Built-in examples
+
+The top-bar **Examples...** button generates editable copies in memory
+for LAN services, VLANs, Wi-Fi/NAT, a coax WAN and a 3D rack lab. Edit freely and
+save to your own file; reloading restores the original. See [Examples](doc/examples.md),
+or run `pkt_app --list-examples` / `pkt_app --example rack-lab`.
 
 ## Reader
 
@@ -222,7 +297,7 @@ ZIP-based `.ptre` packages with JSON metadata, `network.netsim`, and bundled
 assets. Reserved machine/extension files survive package resaves. Standalone
 `.netsim` open/save remains supported. Both formats retain device/port settings,
 cables, logical/physical positions and images. PKT sources remain intact.
-See [the package format](file_format.md).
+See [the package format](doc/ptre-format.md).
 
 Use the sidebar palette to place devices, then Connect to pick endpoints and
 compatible ports. Copper straight/crossover, fiber, serial DCE/DTE and console

@@ -6,8 +6,12 @@
 namespace pkt {
 struct EditorState {
     enum Tool { Select, Place, Connect } tool=Select;
-    enum Action { None, New, Open, Quit } pending=None;
+    enum Action { None, New, Open, Quit, Example } pending=None;
+    bool examples_next=false;
+    std::string selected_example="lan-services";
     DeviceTemplate device=DeviceTemplate::PC;
+    std::string descriptor_id;
+    std::map<std::string,std::string> terminal_inputs,terminal_outputs;
     CableKind cable=CableKind::Straight;
     uint64_t bound_revision=std::numeric_limits<uint64_t>::max(), bound_simulation=0, bound_assets=0, cache_revision=0;
     bool fit=true,reload_assets=true;

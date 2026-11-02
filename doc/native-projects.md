@@ -10,8 +10,24 @@ Save as asks before replacing an existing file. PKT imports are never overwritte
 
 ## Editing
 
+**Examples...** in the top bar opens the [built-in example chooser](examples.md).
+Its five projects are generated in memory as editable, unsaved copies. Change
+topology, settings and scenes immediately; **Save example copy...** or Ctrl+S
+asks where to save your version. Saving never changes the built-in generator,
+and reloading restores the original example. The same unsaved-work prompt
+protects edits before loading another project or example.
+
 The **Create & connect** palette provides PC, laptop, server, switch, router and
 access point templates. Choose a device and click the OpenGL canvas to place it.
+The **Device catalog** selector adds the packaged Cisco switch/router and NETGEAR
+modem models with their declared ports. Double-click a catalog device and open
+the **Device** tab for its package-defined panel views, controls and inspection
+terminal. Hover over a control or socket for its interaction description.
+Power and port changes support Undo/Redo and update simulation; inspection
+commands preserve running traffic. Package bytes and instance state are embedded
+in both native formats, so reopening needs no original catalog installation.
+See the [device format](design/devie_descriptors.md) for authoring definitions.
+
 Place more devices or press Escape / Select to leave placement mode. Drag a
 device to move it; dragging empty canvas pans. Positions persist in both logical
 and physical views. Moving a device preserves the running simulation; topology
@@ -29,6 +45,7 @@ attached cables. Undo / Redo restore the saved model and refresh the simulation.
 | Fiber | Fiber Ethernet | Teal, 5 µs propagation |
 | Serial DCE / DTE | Serial | Green, 1 ms propagation; DCE/DTE choice retained |
 | Console | Host RS232 ↔ device Console0 | Light blue management cable; excluded from IP forwarding |
+| Coaxial | Coax connectors | Transparent cable-modem bridge; DOCSIS signaling and bandwidth negotiation are not simulated |
 
 These are simulator propagation delays, not bandwidth or serialization models.
 Serial DCE/DTE clock negotiation and console terminal emulation are not provided.
@@ -104,7 +121,7 @@ P physical/logical and simulation playback shortcuts remain available.
 
 ## `.ptre` packages
 
-The ZIP-based [PTRE format](../file_format.md) includes `manifest.json`,
+The ZIP-based [PTRE format](ptre-format.md) includes `manifest.json`,
 `network.netsim`, images, icons and backgrounds. The package also reserves
 `machines/` and `extensions/` for future use. Unknown metadata and ancillary
 entries survive a package resave. Assets load directly into memory without
@@ -132,7 +149,9 @@ The format preserves devices, ports, configurations, DHCP pools, links, notes,
 logical clusters, physical hierarchy/placements, backgrounds, custom icon
 references and embedded images. Binary fields use base64. Original imported XML
 and its stage hashes are retained as source metadata; this archived XML does not
-change when you edit the derived model. Embedded scripts remain inert data.
+change when you edit the derived model. Imported Packet Tracer scripts and
+ancillary package scripts remain inert. Explicit native `.ptdev` attachments
+execute only their declared callbacks in the bounded device Lua environment.
 
 Existing external PNG/JPEG backgrounds/icons are bundled on save when available.
 Unavailable installation graphics continue to use the viewer's generic assets.

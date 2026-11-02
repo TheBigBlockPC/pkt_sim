@@ -1,4 +1,5 @@
 #include "pkt_rack.h"
+#include "pkt_device_descriptor.h"
 #include "pkt_device_config.h"
 #include <algorithm>
 #include <array>
@@ -12,7 +13,7 @@ int rack_container(const Snapshot& s,int dev) {
     for(size_t depth=0;n>=0 && n<int(s.physical.nodes.size()) && depth<s.physical.nodes.size();++depth){if(s.physical.nodes[n].kind=="4")return n;n=s.physical.nodes[n].parent;}
     return -1;
 }
-int rack_device_units(const Device& d){return device_family(d.kind,d.model)==DeviceFamily::Host?5:2;}
+int rack_device_units(const Device& d){if(d.descriptor && d.descriptor->rack_units>0)return d.descriptor->rack_units;return device_family(d.kind,d.model)==DeviceFamily::Host?5:2;}
 double rack_unit_center(int slot,int units){return rack_top-(slot-1+units*.5)*rack_unit_height;}
 int rack_slot_at_height(double z,int units){return std::clamp(int(std::round(std::clamp((rack_top-z)/rack_unit_height-units*.5+1,-1000000.,1000000.))),1,rack_capacity-units+1);}
 namespace {

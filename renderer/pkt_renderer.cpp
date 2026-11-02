@@ -19,6 +19,9 @@
 #include <filesystem>
 #include <cstdlib>
 #include <vector>
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 namespace pkt {
 
@@ -78,11 +81,23 @@ bool PktRenderer::init(const std::string& title, int width, int height) {
     ImGui::GetStyle().WindowRounding = 5;
     if(const char* path=std::getenv("PKT_ASSET_DIR"))asset_dir_=path;
     else {
+        std::filesystem::path exe;
+#ifdef _WIN32
+        std::vector<wchar_t> name(512);
+        for(;;) {
+            DWORD length=GetModuleFileNameW(nullptr,name.data(),DWORD(name.size()));
+            if(!length)break;
+            if(length<name.size()){exe=std::wstring(name.data(),length);break;}
+            name.resize(name.size()*2);
+        }
+#else
         std::error_code ec;
-        auto exe=std::filesystem::read_symlink("/proc/self/exe",ec);
+        exe=std::filesystem::read_symlink("/proc/self/exe",ec);
+#endif
         auto adjacent=exe.parent_path()/"assets";
         asset_dir_=std::filesystem::exists(adjacent)?adjacent.string():PKT_ASSET_DIR;
     }
+    device_catalog_.load((std::filesystem::path(asset_dir_)/"devices").string());
     for(const char* icon:{"host","switch","router","ap","other","cloud","power","city","building","room","rack"})
         textures_.file(asset_dir_+"/icons/"+icon+".png");
 

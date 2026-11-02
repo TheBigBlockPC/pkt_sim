@@ -68,7 +68,7 @@ void PktRenderer::draw_floor_selector3d() {
     ImGui::TextUnformatted("Base plane");ImGui::SameLine();ImGui::SetNextItemWidth(230);ImGui::BeginDisabled(!project_);
     if(ImGui::BeginCombo("##floor-texture",label.c_str())) {
         for(const char* texture:{"physical","concrete","wood","metal"})if(ImGui::Selectable(material_label(texture),selected==texture))project_->set_floor_texture(scene_location_key(),texture);
-        for(const auto& texture:project_->physical_scene().textures)if(ImGui::Selectable(std::filesystem::path(texture.first).filename().c_str(),selected==texture.first))project_->set_floor_texture(scene_location_key(),texture.first);
+        for(const auto& texture:project_->physical_scene().textures)if(ImGui::Selectable(std::filesystem::path(texture.first).filename().string().c_str(),selected==texture.first))project_->set_floor_texture(scene_location_key(),texture.first);
         ImGui::EndCombo();
     }
     ImGui::SameLine();if(ImGui::Button("Import PNG..."))choose_png(EditorState::FloorPNG,scene_location_key());

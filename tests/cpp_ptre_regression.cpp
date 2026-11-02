@@ -4,7 +4,7 @@
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
-#include <unistd.h>
+#include "temporary_directory.h"
 using namespace pkt;
 namespace fs=std::filesystem;
 static void check(bool ok,const char* why){if(!ok)throw std::runtime_error(why);}
@@ -16,9 +16,9 @@ int main(int argc,char** argv) {
         try{NetworkProject p;p.open(argv[2]);p.save(argv[3]);return 0;}
         catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
     }
-    char temporary[]="/tmp/pkt-ptre-test-XXXXXX";char* directory=mkdtemp(temporary);
+    auto directory=pkt_test::temporary_directory("pkt-ptre-test-");
     try {
-        check(directory,"cannot create test directory");fs::path dir=directory;
+        fs::path dir=directory;
         NetworkProject p;p.create("Package \"test\" — network\n");
         int a=p.add_device(DeviceTemplate::PC,100,100),b=p.add_device(DeviceTemplate::PC,300,100);
         p.connect(a,0,b,0,CableKind::CrossOver);
@@ -51,6 +51,7 @@ int main(int argc,char** argv) {
         auto truncated=bytes.substr(0,bytes.size()-1);rejects([&]{decode_ptre(truncated);},"truncated ZIP accepted");
         auto corrupt=encode_zip({{"x","123456789"}});corrupt[31]^=1;rejects([&]{decode_zip(corrupt);},"CRC corruption accepted");
         for(const char* fixture:{"enterprise-network.pkt","4 Campus network design.pkt","4 Campus network design2.pkt","ptre_test.pkt","samples/smart-home.pkt"})if(argc>1) {
+            if(!fs::exists(fs::path(argv[1])/fixture)){std::cout<<"SKIP missing fixture: "<<fixture<<'\n';continue;}
             NetworkProject imported;imported.open((fs::path(argv[1])/fixture).string());
             auto copy=dir/"import.ptre";imported.save(copy.string());NetworkProject restored;restored.open(copy.string());
             check(restored.document().payload==imported.document().payload,"imported XML lost");
@@ -74,5 +75,5 @@ int main(int argc,char** argv) {
         }
         std::cout<<"PASS PTRE layout, metadata, edit/save, reserved contents, portable assets, simulation and malformed input\n";
         fs::remove_all(dir);
-    }catch(const std::exception& e){std::cerr<<"FAIL: "<<e.what()<<'\n';if(directory)fs::remove_all(directory);return 1;}
+    }catch(const std::exception& e){std::cerr<<"FAIL: "<<e.what()<<'\n';fs::remove_all(directory);return 1;}
 }
