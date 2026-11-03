@@ -48,10 +48,16 @@ const uint8_t TwofishEAX::NONCE[16] = {
 
 TwofishEAX::TwofishEAX() {
     // Library search order: explicit override, then the common runtime sonames.
+    // macOS also needs the absolute Homebrew paths: they are not on dyld's
+    // default search path, so a bare soname would not resolve.
     const char* override_ = std::getenv("PKT_LIBGCRYPT");
     const char* candidates[] = {override_,
 #ifdef _WIN32
         "libgcrypt-20.dll", "libgcrypt.dll",
+#elif defined(__APPLE__)
+        "libgcrypt.20.dylib", "libgcrypt.dylib",
+        "/opt/homebrew/lib/libgcrypt.20.dylib", "/opt/homebrew/lib/libgcrypt.dylib",
+        "/usr/local/lib/libgcrypt.20.dylib", "/usr/local/lib/libgcrypt.dylib",
 #else
         "libgcrypt.so.20", "libgcrypt.so",
 #endif

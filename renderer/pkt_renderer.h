@@ -239,6 +239,12 @@ private:
     double down_x_ = 0, down_y_ = 0;
     bool moved_ = false;
 
+    // Synthetic cursor for the debug hooks: macOS refuses to warp the cursor
+    // unless the window is key, so glfwGetCursorPos would report the real
+    // pointer instead of the requested position.
+    bool debug_cursor_ = false;
+    double debug_cursor_x_ = 0, debug_cursor_y_ = 0;
+
     // packet log view state
     bool log_follow_ = true;
     int log_sel_ = -1; // index into sim.events() of the selected row

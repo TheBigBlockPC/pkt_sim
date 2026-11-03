@@ -1,6 +1,6 @@
 #include "pkt_reader.h"
 #include "pkt_renderer.h"
-#include <GL/gl.h>
+#include "pkt_gl.h"
 #include <cstdio>
 #include <stdexcept>
 #include <string>

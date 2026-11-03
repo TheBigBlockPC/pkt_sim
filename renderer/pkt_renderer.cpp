@@ -5,11 +5,11 @@
 #include "pkt_palette.h"
 
 #include <GLFW/glfw3.h>
-#include <GL/gl.h>
+#include "pkt_gl.h"
 
 #include <imgui.h>
 #include <imgui_impl_glfw.h>
-#include <imgui_impl_opengl3.h>
+#include "pkt_imgui_backend.h"
 
 #include <algorithm>
 #include <cmath>
@@ -21,6 +21,9 @@
 #include <vector>
 #ifdef _WIN32
 #include <windows.h>
+#endif
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
 #endif
 
 namespace pkt {
@@ -75,8 +78,8 @@ bool PktRenderer::init(const std::string& title, int width, int height) {
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
     ImGui::StyleColorsDark();
     ImGui_ImplGlfw_InitForOpenGL(win_, true);
-    ImGui_ImplOpenGL3_Init("#version 150");
-    ImGui_ImplOpenGL3_CreateFontsTexture();
+    imgui_gl::init();
+    imgui_gl::create_fonts_texture();
     io.IniFilename = nullptr;
     ImGui::GetStyle().WindowRounding = 5;
     if(const char* path=std::getenv("PKT_ASSET_DIR"))asset_dir_=path;
@@ -92,7 +95,15 @@ bool PktRenderer::init(const std::string& title, int width, int height) {
         }
 #else
         std::error_code ec;
+#if defined(__APPLE__)
+        // macOS has no /proc; ask the dynamic loader for the executable path.
+        uint32_t length=0;
+        _NSGetExecutablePath(nullptr,&length);
+        std::vector<char> buffer(length);
+        if(_NSGetExecutablePath(buffer.data(),&length)==0)exe=std::filesystem::path(buffer.data());
+#else
         exe=std::filesystem::read_symlink("/proc/self/exe",ec);
+#endif
 #endif
         auto adjacent=exe.parent_path()/"assets";
         asset_dir_=std::filesystem::exists(adjacent)?adjacent.string():PKT_ASSET_DIR;
@@ -103,10 +114,14 @@ bool PktRenderer::init(const std::string& title, int width, int height) {
 
     glfwSetWindowUserPointer(win_, this);
     glfwSetMouseButtonCallback(win_, [](GLFWwindow* w, int b, int a, int) {
-        static_cast<PktRenderer*>(glfwGetWindowUserPointer(w))->on_mouse_button(b, a);
+        auto* r = static_cast<PktRenderer*>(glfwGetWindowUserPointer(w));
+        r->debug_cursor_ = false; // a real press uses the real cursor
+        r->on_mouse_button(b, a);
     });
     glfwSetCursorPosCallback(win_, [](GLFWwindow* w, double x, double y) {
-        static_cast<PktRenderer*>(glfwGetWindowUserPointer(w))->on_mouse_move(x, y);
+        auto* r = static_cast<PktRenderer*>(glfwGetWindowUserPointer(w));
+        r->debug_cursor_ = false;
+        r->on_mouse_move(x, y);
     });
     glfwSetScrollCallback(win_, [](GLFWwindow* w, double, double yo) {
         static_cast<PktRenderer*>(glfwGetWindowUserPointer(w))->on_scroll(yo);
@@ -128,7 +143,7 @@ void PktRenderer::shutdown() {
     if (!win_) return;
     glfwMakeContextCurrent(win_);
     textures_.clear();
-    ImGui_ImplOpenGL3_Shutdown();
+    imgui_gl::shutdown();
     ImGui_ImplGlfw_Shutdown();
     ImGui::DestroyContext();
     glfwDestroyWindow(win_);
@@ -237,6 +252,7 @@ bool PktRenderer::device_screen_pos(int dev, double& x, double& y) const {
 
 void PktRenderer::debug_move(double x,double y) {
     if(!win_)return;
+    debug_cursor_=true;debug_cursor_x_=x;debug_cursor_y_=y;
     glfwSetCursorPos(win_,x,y);glfwPollEvents();on_mouse_move(x,y);
 }
 void PktRenderer::debug_drag(double x0,double y0,double x1,double y1,int button) {
@@ -247,6 +263,7 @@ void PktRenderer::debug_mouse_button(int button,bool pressed){on_mouse_button(bu
 void PktRenderer::debug_key(int key){on_key(key,0,GLFW_PRESS);on_key(key,0,GLFW_RELEASE);}
 void PktRenderer::debug_click(double x, double y) {
     if (!win_) return;
+    debug_cursor_=true;debug_cursor_x_=x;debug_cursor_y_=y;
     glfwSetCursorPos(win_, x, y);
     // Wait until the X server acknowledges the warp (headless Xvfb can lag),
     // so on_mouse_button's glfwGetCursorPos reads the requested position.
@@ -337,7 +354,8 @@ void PktRenderer::on_mouse_button(int button, int action) {
     if (!win_) return;
     ImGui_ImplGlfw_MouseButtonCallback(win_, button, action, 0);
     double x = 0, y = 0;
-    glfwGetCursorPos(win_, &x, &y);
+    if (debug_cursor_) { x = debug_cursor_x_; y = debug_cursor_y_; }
+    else glfwGetCursorPos(win_, &x, &y);
     if(view_3d()){mouse_button3d(button,action,x,y);return;}
     if (button != GLFW_MOUSE_BUTTON_LEFT && button != GLFW_MOUSE_BUTTON_MIDDLE) return;
     if (action == GLFW_PRESS) {
@@ -456,7 +474,7 @@ void PktRenderer::frame(Simulator& sim, double elapsed_seconds) {
     double now=glfwGetTime(),dt=std::clamp(now-last_frame_,0.0,0.25);last_frame_=now;
     advance(sim,elapsed_seconds>=0?elapsed_seconds:dt);
 
-    ImGui_ImplOpenGL3_NewFrame();
+    imgui_gl::new_frame();
     ImGui_ImplGlfw_NewFrame();
     ImGui::NewFrame();
 
@@ -472,7 +490,7 @@ void PktRenderer::frame(Simulator& sim, double elapsed_seconds) {
 
 
     ImGui::Render();
-    ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+    imgui_gl::render_draw_data(ImGui::GetDrawData());
 
 }
 

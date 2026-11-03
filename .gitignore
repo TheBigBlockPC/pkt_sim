@@ -79,6 +79,8 @@ imgui*.ini
 /third_party/imgui/backends/*
 !/third_party/imgui/backends/imgui_impl_glfw.cpp
 !/third_party/imgui/backends/imgui_impl_glfw.h
+!/third_party/imgui/backends/imgui_impl_opengl2.cpp
+!/third_party/imgui/backends/imgui_impl_opengl2.h
 !/third_party/imgui/backends/imgui_impl_opengl3.cpp
 !/third_party/imgui/backends/imgui_impl_opengl3.h
 !/third_party/imgui/backends/imgui_impl_opengl3_loader.h

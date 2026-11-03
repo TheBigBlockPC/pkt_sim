@@ -17,7 +17,7 @@ renderer + UI. Each engine is a shared object (`.so`); `pkt_app` composes them.
 
 ## Build
 
-The [complete Linux and Windows source-build guide](doc/build-from-source.md)
+The [complete Linux, macOS and Windows source-build guide](doc/build-from-source.md)
 contains fresh-system dependency installation, official download links, command
 lines, test setup, packaging and troubleshooting. The commands here are a short
 reference for an already configured development machine.
@@ -34,6 +34,23 @@ cmake --build build
 
 Outputs: `build/lib/libpkt_{reader,sim,renderer}.so` and
 `build/bin/{pkt_inspect,pkt_sim_test,pkt_app}`.
+
+### macOS
+
+```sh
+brew install cmake ninja glfw webp libgcrypt python
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+```
+
+Outputs `build/lib/libpkt_{reader,sim,renderer}.dylib` and the same
+executables under `build/bin/`. macOS has no OpenGL compatibility profile, so
+the app runs on the legacy OpenGL 2.1 context and Dear ImGui uses its
+fixed-function OpenGL2 backend there; the OpenGL3 backend stays in use on Linux
+and Windows. Libgcrypt is loaded at runtime from `/opt/homebrew/lib` or
+`/usr/local/lib`, which are not on dyld's default search path — set
+`PKT_LIBGCRYPT` if it lives elsewhere. See the
+[macOS build notes](doc/build-from-source.md#macos-homebrew).
 
 ### Windows x64 build and portable ZIP
 
@@ -180,6 +197,7 @@ ctest --test-dir build --output-on-failure
 
 # app: interactive (needs a display); --smoke N renders N frames and exits
 # (works under Xvfb: xvfb-run ./build/bin/pkt_app file.pkt --smoke 60)
+# (macOS has no Xvfb; run it directly on a desktop session)
 ./build/bin/pkt_app enterprise-network.pkt
 
 # headless input/geometry regression checks (exit 0 = pass), e.g. under Xvfb:

@@ -39,7 +39,9 @@ def load_lib(argv):
     if len(argv) > 1:
         path = argv[1]
     else:
-        path = os.path.join(HERE, "build", "lib", "libpkt_reader.so")
+        # macOS uses .dylib, Linux/Windows use .so/.dll.
+        ext = {"darwin": ".dylib", "win32": ".dll"}.get(sys.platform, ".so")
+        path = os.path.join(HERE, "build", "lib", "libpkt_reader" + ext)
     lib = ctypes.CDLL(path)
     lib.pkt_reader_load.restype = ctypes.c_void_p
     lib.pkt_reader_load.argtypes = [ctypes.c_char_p, ctypes.c_ulonglong]

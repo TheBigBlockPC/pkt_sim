@@ -15,6 +15,12 @@ endif()
 if(MSVC)
     add_compile_options(/utf-8)
 endif()
+if(APPLE)
+    # The scene renderer targets the legacy fixed-function pipeline, which macOS
+    # marks deprecated; silence the warnings for the whole build. Define it
+    # empty, like the ImGui OpenGL2 backend does, to avoid a redefinition warning.
+    add_compile_definitions(GL_SILENCE_DEPRECATION=)
+endif()
 function(pkt_enable_warnings target)
     if(MSVC)
         target_compile_options(${target} PRIVATE /W4)
@@ -115,8 +121,14 @@ add_library(imgui STATIC
     third_party/imgui/imgui_tables.cpp
     third_party/imgui/imgui_widgets.cpp
     third_party/imgui/misc/cpp/imgui_stdlib.cpp
-    third_party/imgui/backends/imgui_impl_glfw.cpp
-    third_party/imgui/backends/imgui_impl_opengl3.cpp)
+    third_party/imgui/backends/imgui_impl_glfw.cpp)
+if(APPLE)
+    # macOS has no compatibility profile: the fixed-function scene renderer needs
+    # the legacy 2.1 context, which has no GLSL 150 for the OpenGL3 backend.
+    target_sources(imgui PRIVATE third_party/imgui/backends/imgui_impl_opengl2.cpp)
+else()
+    target_sources(imgui PRIVATE third_party/imgui/backends/imgui_impl_opengl3.cpp)
+endif()
 target_include_directories(imgui PUBLIC third_party/imgui third_party/imgui/backends)
 set_target_properties(imgui PROPERTIES POSITION_INDEPENDENT_CODE ON)
 

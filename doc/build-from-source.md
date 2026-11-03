@@ -108,6 +108,48 @@ Headless smoke test:
 xvfb-run -a ./build/bin/pkt_app --example lan-services --smoke 20
 ```
 
+## macOS: Homebrew
+
+macOS with the Xcode Command Line Tools is required (`xcode-select --install`).
+Homebrew provides the rest:
+
+```sh
+brew install cmake ninja glfw webp libgcrypt python
+```
+
+zlib ships with macOS and the OpenGL headers come with the Command Line Tools
+SDK, so neither needs a separate package. Configure, build and test:
+
+```sh
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+cmake --build build --parallel 4
+ctest --test-dir build --output-on-failure
+./build/bin/pkt_app
+```
+
+CMake builds `build/lib/libpkt_reader.dylib`, `libpkt_sim.dylib` and
+`libpkt_renderer.dylib`. Two macOS specifics differ from Linux:
+
+- **OpenGL profile.** The scene renderer is written against the fixed-function
+  pipeline. macOS has no compatibility profile, so the app uses the legacy
+  OpenGL 2.1 context GLFW creates by default and Dear ImGui uses its
+  fixed-function OpenGL2 backend there. The OpenGL3 backend (GLSL 150) stays in
+  use on Linux and Windows. No OpenGL 3.2 driver is needed, but a graphical
+  session is.
+- **Libgcrypt.** The reader loads Libgcrypt at runtime with `dlopen`.
+  Homebrew's copies live in `/opt/homebrew/lib` (Apple Silicon) or
+  `/usr/local/lib` (Intel), which are not on dyld's default search path, so
+  those absolute paths are tried next to the bare soname. Set `PKT_LIBGCRYPT`
+  when Libgcrypt is installed elsewhere.
+
+macOS has no Xvfb, so the graphical regressions are not registered with CTest
+and must be run on a desktop session:
+
+```sh
+./build/bin/pkt_renderer_regression samples/smart-home.pkt
+./build/bin/pkt_app samples/basic-lan.netsim --smoke 20 --screenshot /tmp/shot.bmp
+```
+
 ## Windows x64: MSYS2 UCRT64
 
 ### 1. Install MSYS2 and update its packages

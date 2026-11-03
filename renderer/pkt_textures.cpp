@@ -1,5 +1,5 @@
 #include "pkt_textures.h"
-#include <GL/gl.h>
+#include "pkt_gl.h"
 #include <fstream>
 #include <iterator>
 #include <cmath>
