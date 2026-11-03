@@ -31,31 +31,25 @@ and troubleshooting, see [Building from source](doc/build-from-source.md).
 
 ## Windows build
 
-Install [MSYS2](https://www.msys2.org/), update it with `pacman -Syu`, then install
-the dependencies in its **UCRT64** terminal:
+Use **Visual Studio 2022 / Build Tools 2022** with **Desktop development with
+C++** (MSVC v143 and Windows SDK), [CMake 3.24+](https://cmake.org/download/),
+[Git for Windows](https://git-scm.com/downloads/win), and [Python 3.10+](https://www.python.org/downloads/windows/).
+Put CMake, Git and Python on PATH. In a normal **PowerShell** terminal:
 
-```sh
-pacman -S --needed git mingw-w64-ucrt-x86_64-gcc \
-  mingw-w64-ucrt-x86_64-binutils mingw-w64-ucrt-x86_64-cmake \
-  mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-python \
-  mingw-w64-ucrt-x86_64-zlib mingw-w64-ucrt-x86_64-glfw \
-  mingw-w64-ucrt-x86_64-libwebp mingw-w64-ucrt-x86_64-libgcrypt
+```powershell
+git clone https://github.com/microsoft/vcpkg.git "$env:USERPROFILE\vcpkg"
+& "$env:USERPROFILE\vcpkg\bootstrap-vcpkg.bat" -disableMetrics
+$env:VCPKG_ROOT = "$env:USERPROFILE\vcpkg"
+# From this repository's source directory:
+.\build-windows.bat
 ```
 
-If the update closes the terminal, reopen UCRT64 and finish `pacman -Syu` first.
-From the source directory, run in Command Prompt or PowerShell:
-
-```bat
-build-windows.bat
-```
-
-This builds the app, runs tests, and creates
-`build/windows/pkt-sim-windows-x64.zip`. Extract the entire archive and run
-`pkt_app.exe`; keep its DLLs and `assets/` beside it.
-The [C++ guide](README_cpp.md#cross-compile-windows-from-linux) also documents
-cross-compiling Windows from Linux.
-The [full Windows source-build instructions](doc/build-from-source.md#windows-x64-msys2-ucrt64)
-include download links, manual commands, PATH setup and every required dependency.
+The helper installs the pinned native dependencies through vcpkg, builds Release,
+runs tests, and creates `build/windows-msvc/pkt-sim-windows-x64.zip` and
+`build/windows-msvc/portable/pkt_app.exe`. Extract the entire ZIP and keep its
+DLLs and `assets/` beside the executable. MSYS2, MinGW and a Unix shell are not
+required. See the [full Windows build instructions](doc/build-from-source.md#windows-x64-visual-studio-2022-and-vcpkg)
+for installer details, manual commands and troubleshooting.
 
 ## Verify
 

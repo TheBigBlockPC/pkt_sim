@@ -1,0 +1,36 @@
+name: Native Windows build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  msvc:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Bootstrap vcpkg
+        shell: pwsh
+        run: |
+          git clone https://github.com/microsoft/vcpkg.git "$env:RUNNER_TEMP/vcpkg"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$env:RUNNER_TEMP/vcpkg/bootstrap-vcpkg.bat" -disableMetrics
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build, test and package with MSVC
+        shell: pwsh
+        # Hosted runners do not provide an OpenGL 3.3 desktop driver.
+        run: ./tools/build-windows.ps1 -VcpkgRoot "$env:RUNNER_TEMP/vcpkg" -Jobs 2 -SkipGraphicsTests
+      - name: Smoke-test the portable tree without dependency tools on PATH
+        shell: pwsh
+        run: |
+          $env:PATH = "$env:SystemRoot/System32;$env:SystemRoot"
+          & ./build/windows-msvc/portable/pkt_app.exe --list-examples
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pkt-sim-windows-x64
+          path: build/windows-msvc/pkt-sim-windows-x64.zip

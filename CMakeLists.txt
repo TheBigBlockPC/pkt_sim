@@ -27,7 +27,8 @@ function(pkt_enable_warnings target)
     endif()
 endfunction()
 
-set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+# Keep executables, DLLs and assets together with multi-config generators too.
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/$<0:>")
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
 
 find_package(ZLIB REQUIRED)
@@ -73,13 +74,24 @@ set_target_properties(tinyxml2 PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 # ------------------------------------------------------- libpkt_reader (.so)
 # Reader shared object: decode (3 profiles, Twofish-EAX, zlib) + derived model.
+option(PKT_USE_CRYPTOPP "Use Crypto++ for Twofish/EAX instead of runtime-loaded Libgcrypt" ${WIN32})
+if(PKT_USE_CRYPTOPP)
+    find_package(cryptopp CONFIG REQUIRED)
+    set(PKT_CRYPTO_SOURCE reader/pkt_crypto_cryptopp.cpp)
+else()
+    set(PKT_CRYPTO_SOURCE reader/pkt_crypto.cpp)
+endif()
 add_library(pkt_reader SHARED
     reader/pkt_reader.cpp
     reader/pkt_device_config.cpp
-    reader/pkt_crypto.cpp
+    ${PKT_CRYPTO_SOURCE}
 )
 target_include_directories(pkt_reader PUBLIC reader)
 target_link_libraries(pkt_reader PRIVATE tinyxml2 ZLIB::ZLIB ${CMAKE_DL_LIBS})
+if(PKT_USE_CRYPTOPP)
+    target_compile_definitions(pkt_reader PUBLIC PKT_USE_CRYPTOPP)
+    target_link_libraries(pkt_reader PRIVATE cryptopp::cryptopp)
+endif()
 pkt_enable_warnings(pkt_reader)
 
 # -------------------------------------------------------------- pkt_inspect
@@ -129,8 +141,16 @@ set_target_properties(imgui PROPERTIES POSITION_INDEPENDENT_CODE ON)
 # OpenGL 3.3 Core scene + Dear ImGui panels on all platforms.
 find_package(glfw3 REQUIRED)
 find_package(OpenGL REQUIRED)
-find_path(WEBP_INCLUDE_DIR webp/decode.h REQUIRED)
-find_library(WEBP_LIBRARY NAMES webp REQUIRED)
+# Prefer an imported target: static WebP also needs its transitive libraries.
+find_package(WebP CONFIG QUIET)
+if(NOT TARGET WebP::webp)
+    find_path(WEBP_INCLUDE_DIR webp/decode.h REQUIRED)
+    find_library(WEBP_LIBRARY NAMES webp REQUIRED)
+    add_library(WebP::webp UNKNOWN IMPORTED)
+    set_target_properties(WebP::webp PROPERTIES
+        IMPORTED_LOCATION "${WEBP_LIBRARY}"
+        INTERFACE_INCLUDE_DIRECTORIES "${WEBP_INCLUDE_DIR}")
+endif()
 target_link_libraries(imgui PUBLIC glfw OpenGL::GL)
 
 add_library(pkt_renderer SHARED
@@ -148,9 +168,8 @@ add_library(pkt_renderer SHARED
 )
 target_include_directories(pkt_renderer PUBLIC renderer third_party/opengl)
 target_compile_definitions(pkt_renderer PRIVATE PKT_RENDERER_BUILD)
-target_include_directories(pkt_renderer PRIVATE "${WEBP_INCLUDE_DIR}")
 target_link_libraries(pkt_renderer PUBLIC pkt_sim pkt_reader pkt_project imgui glfw OpenGL::GL)
-target_link_libraries(pkt_renderer PRIVATE "${WEBP_LIBRARY}")
+target_link_libraries(pkt_renderer PRIVATE WebP::webp)
 pkt_enable_warnings(pkt_renderer)
 
 # --------------------------------------------------------------- pkt_app ---

@@ -6,21 +6,21 @@
 - GLFW: zlib, https://www.glfw.org/
 - Khronos OpenGL/EGL headers: MIT, https://github.com/KhronosGroup/OpenGL-Registry
 - zlib: zlib, https://zlib.net/
-- Libgcrypt: LGPL 2.1 or later (library), https://gnupg.org/software/libgcrypt/
-- Libgpg-error: LGPL 2.1 or later (library), https://gnupg.org/software/libgpg-error/
+- Crypto++: Boost Software License 1.0, https://www.cryptopp.com/ (statically linked)
 - Lua 5.4.9: MIT, https://www.lua.org/ (compiled into the project engine)
 - nlohmann/json 3.11.3: MIT, https://github.com/nlohmann/json
 - NanoSVG: zlib, https://github.com/memononen/nanosvg
 - libwebp: BSD, https://chromium.googlesource.com/webm/libwebp
 
-The DLLs are separate shared libraries and may be replaced with compatible
-versions. MSYS2 package recipes and source retrieval instructions are available
-at https://github.com/msys2/MINGW-packages (mingw-w64-glfw, mingw-w64-zlib,
-mingw-w64-libgcrypt, mingw-w64-libgpg-error). Original license texts are included
-in this directory when provided by the dependency installation.
+The native Windows build uses MSVC and vcpkg's x64-windows libraries. Dependency
+recipes and source download URLs are recorded in the pinned vcpkg registry:
+https://github.com/microsoft/vcpkg/tree/ef7dbf94b9198bc58f45951adcf1f041fcbc5ea0/ports
+Original dependency copyright/license texts are included in this directory.
+The Microsoft Visual C++ redistributable DLLs are included app-locally under
+the Visual Studio license: https://visualstudio.microsoft.com/license-terms/
 
-Compiler runtime depends on the toolchain used: MSYS2 GCC uses libstdc++,
-libgcc and winpthreads (GCC runtime exception / MinGW-w64 licenses).
-LLVM-MinGW uses libc++, libunwind and winpthreads (Apache 2.0 with LLVM
-exception / MIT / MinGW-w64 licenses). See the compiler distribution's notices
-and https://github.com/mstorsjo/llvm-mingw for source and build instructions.
+Alternative MinGW cross-builds use that compiler distribution's runtime and
+licenses. Builds explicitly selecting PKT_USE_CRYPTOPP=OFF instead use Libgcrypt
+(LGPL 2.1 or later) and Libgpg-error (LGPL 2.1 or later), with notices from
+their dependency prefix: https://gnupg.org/software/libgcrypt/ and
+https://gnupg.org/software/libgpg-error/.

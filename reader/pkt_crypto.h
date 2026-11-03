@@ -1,8 +1,8 @@
-// pkt_crypto.h — Twofish-128/EAX backed by Libgcrypt loaded via dlopen.
+// pkt_crypto.h — Twofish-128/EAX backed by Crypto++ (Windows default) or
+// runtime-loaded Libgcrypt (Unix default).
 //
 // Mirrors the Python ctypes binding in pkt_viewer/crypto.py: no cipher or
-// authentication primitive is implemented here, and no Libgcrypt dev package is
-// required (only the runtime libgcrypt.so.20). The key and nonce are the fixed
+// authentication primitive is implemented here. The key and nonce are the fixed
 // values documented in PTRE/file-format.md.
 
 #pragma once
@@ -36,6 +36,7 @@ public:
     static const uint8_t NONCE[16];
 
 private:
+#ifndef PKT_USE_CRYPTOPP
     // gcrypt function pointers, resolved at construction.
     struct Gcrypt {
         void* lib = nullptr;
@@ -50,6 +51,7 @@ private:
         unsigned int (*cipher_checktag)(void* h, const void* tag, size_t len) = nullptr;
     } g_;
     void check_(unsigned int rc) const;
+#endif
 };
 
 } // namespace pkt

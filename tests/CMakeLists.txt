@@ -22,6 +22,7 @@ function(pkt_add_ui_regression name)
 endfunction()
 
 set(source_root "${PROJECT_SOURCE_DIR}")
+pkt_add_regression(crypto_regression pkt_reader)
 pkt_add_regression(sim_regression pkt_sim)
 foreach(fixture "enterprise-network.pkt" "4 Campus network design.pkt" "4 Campus network design2.pkt" "ptre_test.pkt")
     if(EXISTS "${source_root}/${fixture}")

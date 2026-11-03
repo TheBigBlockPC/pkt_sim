@@ -22,7 +22,7 @@ contains fresh-system dependency installation, official download links, command
 lines, test setup, packaging and troubleshooting. The commands here are a short
 reference for an already configured development machine.
 
-Requires g++, CMake, zlib, **Libgcrypt 1.8+** (runtime `libgcrypt.so.20`;
+On Linux, requires g++, CMake, zlib, **Libgcrypt 1.8+** (runtime `libgcrypt.so.20`;
 the reader `dlopen`s it — no dev package needed), and **GLFW + OpenGL**
 (development packages), libwebp development files, and Python 3.10+ for device
 packaging. Lua, the JSON parser and SVG rasterizer are vendored and built in.
@@ -54,47 +54,41 @@ Libgcrypt is loaded at runtime from `/opt/homebrew/lib` or
 
 ### Windows x64 build and portable ZIP
 
-Install [MSYS2](https://www.msys2.org/), then open its **UCRT64** terminal and
-install the build tools and Windows dependencies:
+Use **Visual Studio 2022 / Build Tools 2022** with the **Desktop development
+with C++** workload, CMake 3.24+, Git for Windows, Python 3.10+ and vcpkg.
+See the [fresh-system Windows setup](doc/build-from-source.md#windows-x64-visual-studio-2022-and-vcpkg)
+for installation and vcpkg bootstrap commands. In PowerShell, from this repository:
 
-```sh
-pacman -S --needed mingw-w64-ucrt-x86_64-gcc \
-  mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja \
-  mingw-w64-ucrt-x86_64-zlib mingw-w64-ucrt-x86_64-glfw \
-  mingw-w64-ucrt-x86_64-libgcrypt mingw-w64-ucrt-x86_64-libwebp \
-  mingw-w64-ucrt-x86_64-python
+```powershell
+$env:VCPKG_ROOT = "C:\path\to\vcpkg"
+.\build-windows.bat
 ```
 
-From PowerShell or Command Prompt in this repository, run:
+This uses native MSVC and `x64-windows` vcpkg dependencies; no MSYS2, MinGW,
+Ninja or Unix shell is required. Modern encrypted `.pkt` files use the statically
+linked Crypto++ Twofish/EAX implementation. Libgcrypt is only the default Unix
+backend. The manifest pins the dependency baseline.
 
-```bat
-build-windows.bat
-```
+The helper builds Release, runs CTest and creates:
 
-This builds Release executables, runs the Windows regression tests, and creates:
-
-- `build/windows/portable/pkt_app.exe` with all required DLLs and `assets/`.
-- `build/windows/pkt-sim-windows-x64.zip`, containing the portable application.
+- `build/windows-msvc/portable/pkt_app.exe`, required DLLs, `assets/` and licenses.
+- `build/windows-msvc/pkt-sim-windows-x64.zip`, containing that portable tree.
 - `pkt_inspect.exe` and `pkt_sim_test.exe`, included as command-line tools.
 
-Copy or extract the **whole folder** to a Windows x64 machine, then open
-`pkt_app.exe`. MSYS2, Python and a compiler are not needed on the destination
-machine. Keep all DLLs and the `assets` directory beside the EXE. An OpenGL 3.3 Core
-capable graphics driver is required. Libgcrypt and Libgpg-error are included so
-modern encrypted `.pkt` imports work without setting `PKT_LIBGCRYPT`.
-
-For a different MSYS2 installation, use
-`build-windows.bat -MsysRoot D:\msys64`. The PowerShell script also accepts
-`-BuildDir` and `-Jobs`. The supported native Windows build uses MSYS2 MinGW-w64.
+Copy or extract the whole folder to Windows 10/11 x64 with an OpenGL 3.3 Core
+capable driver. Python and build tools are only needed on the build machine.
+The MSVC runtime DLLs are included. The helper accepts `-VcpkgRoot`, `-BuildDir`,
+`-Jobs`, and `-SkipGraphicsTests` (for machines without desktop OpenGL).
+Use a fresh build directory when switching from the old compiler setup.
 
 ### Cross-compile Windows from Linux
 
 Use a MinGW-w64 GCC or LLVM-MinGW compiler and Windows x64 builds of zlib, GLFW,
-Libgcrypt, Libgpg-error and libwebp. Python 3.10+ must be available on the build
+Crypto++ and libwebp. Python 3.10+ must be available on the build
 host for packaging devices. `PKT_WINDOWS_PREFIX` points to a dependency prefix
-with `include`, `lib`, `bin` and optionally `share/licenses`. The MSYS2 **MINGW64**
-packages work with an MSVCRT toolchain; use **UCRT64** packages with a UCRT
-toolchain. Keep the C++ compiler and its runtime DLLs from the same distribution.
+with `include`, `lib`, `bin` and optionally `share/licenses`. Build dependencies
+for the same target ABI as the compiler. Keep the C++ compiler and its runtime
+DLLs from the same distribution. Crypto++ must provide its CMake config package.
 GNU `objdump` is required to collect runtime dependencies (the normal Linux
 binutils build can read x64 PE files).
 
@@ -111,7 +105,7 @@ cpack --config build/windows/CPackConfig.cmake -B build/windows
 
 If DLLs live elsewhere, set `PKT_WINDOWS_RUNTIME_DIR` to that directory.
 Packaging recursively collects imported dependency DLLs and also includes the
-dynamically loaded Libgcrypt DLL; it fails if a required runtime is missing.
+compiler runtime DLLs; it fails if a required runtime is missing.
 Windows system DLLs such as `opengl32.dll` are supplied by Windows.
 
 ## Built-in examples
@@ -126,7 +120,7 @@ or run `pkt_app --list-examples` / `pkt_app --example rack-lab`.
 `libpkt_reader.so` is a faithful port of `pkt_viewer/` (parser, crypto, physical),
 built from the behavioral specs in `PTRE/`. It decodes the three profiles
 (plain / modern / legacy), applies the documented byte transforms, authenticates
-modern files with Twofish-128/EAX (via Libgcrypt), decompresses the zlib payload,
+modern files with Twofish-128/EAX (via Crypto++ or Libgcrypt), decompresses the zlib payload,
 and derives a simulation-oriented model:
 
 - `Document` → `Snapshot[]` → `Device[]` (name/kind/model/ref-id/position/

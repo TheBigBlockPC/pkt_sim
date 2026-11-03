@@ -1,7 +1,8 @@
 set(CMAKE_GET_RUNTIME_DEPENDENCIES_PLATFORM windows+pe)
-set(CMAKE_GET_RUNTIME_DEPENDENCIES_TOOL objdump)
-set(CMAKE_GET_RUNTIME_DEPENDENCIES_COMMAND "@CMAKE_OBJDUMP@")
+set(CMAKE_GET_RUNTIME_DEPENDENCIES_TOOL "@PKT_PE_TOOL@")
+set(CMAKE_GET_RUNTIME_DEPENDENCIES_COMMAND "@PKT_PE_COMMAND@")
 set(search_dirs "@PKT_RUNTIME_SEARCH_DIRS@")
+set(extra_libraries "@PKT_EXTRA_RUNTIME_LIBRARIES@")
 
 # These DLLs belong to Windows. Never distribute copies from a build machine.
 set(system_dlls advapi32 bcrypt cfgmgr32 comctl32 comdlg32 crypt32 d3d11
@@ -22,14 +23,17 @@ foreach(name IN LISTS system_dlls)
 endforeach()
 file(GET_RUNTIME_DEPENDENCIES
     EXECUTABLES "$<TARGET_FILE:pkt_app>" "$<TARGET_FILE:pkt_inspect>" "$<TARGET_FILE:pkt_sim_test>"
-    LIBRARIES "$<TARGET_FILE:pkt_reader>" "$<TARGET_FILE:pkt_sim>" "$<TARGET_FILE:pkt_renderer>" "@PKT_LIBGCRYPT_DLL@"
+    LIBRARIES "$<TARGET_FILE:pkt_reader>" "$<TARGET_FILE:pkt_sim>" "$<TARGET_FILE:pkt_renderer>" ${extra_libraries}
     DIRECTORIES "$<TARGET_FILE_DIR:pkt_app>" ${search_dirs}
     PRE_EXCLUDE_REGEXES ${excludes}
+    # MSVC redistributables are installed explicitly from Visual Studio.
+    # Never collect other OS components discovered in the system directories.
+    POST_EXCLUDE_REGEXES "/[Ss][Yy][Ss][Tt][Ee][Mm]32/" "/[Ss][Yy][Ss][Ww][Oo][Ww]64/"
     RESOLVED_DEPENDENCIES_VAR dependencies
     UNRESOLVED_DEPENDENCIES_VAR missing)
 if(missing)
     message(FATAL_ERROR "Missing Windows runtime DLLs: ${missing}. Set PKT_WINDOWS_RUNTIME_DIR to their directory.")
 endif()
-list(APPEND dependencies "@PKT_LIBGCRYPT_DLL@")
+list(APPEND dependencies ${extra_libraries})
 list(REMOVE_DUPLICATES dependencies)
 file(INSTALL ${dependencies} DESTINATION "${CMAKE_INSTALL_PREFIX}" TYPE FILE)
