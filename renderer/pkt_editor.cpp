@@ -409,7 +409,7 @@ void PktRenderer::draw_editor_dialogs() {
     if(ImGui::BeginPopupModal("Built-in examples",nullptr,ImGuiWindowFlags_AlwaysAutoResize)) {
         ImGui::TextWrapped("Load a fresh, editable copy generated in memory. Experiment freely and save to your own file. Reloading always restores the original example.");
         ImGui::Separator();
-        for(const auto& example:project_examples())if(ImGui::Selectable(example.title.c_str(),editor_.selected_example==example.id))editor_.selected_example=example.id;
+        for(const auto& example:project_examples())if(ImGui::Selectable(example.title.c_str(),editor_.selected_example==example.id,ImGuiSelectableFlags_NoAutoClosePopups))editor_.selected_example=example.id;
         const auto& selected=project_example(editor_.selected_example);
         ImGui::Separator();ImGui::TextWrapped("%s",selected.description.c_str());
         for(const auto& step:selected.steps){ImGui::Bullet();ImGui::SameLine();ImGui::TextWrapped("%s",step.c_str());}

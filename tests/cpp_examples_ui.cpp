@@ -17,10 +17,16 @@ int main(int argc,char** argv)try {
     NetworkProject project;project.add_device(DeviceTemplate::PC,200,200);Simulator sim(project.snapshot());PktRenderer r;
     check(r.init("Examples UI regression",1600,950),"OpenGL init failed");r.set_scene(sim.net(),project.snapshot());r.set_project(project);r.set_mode(PktRenderer::Mode::Paused);frames(r,sim);
     // Open the actual top-bar button and cancel the unsaved-work prompt first.
-    click(r,sim,140,17);auto* chooser=window("Built-in examples");bottom(r,sim,chooser,75);
+    click(r,sim,140,17);auto* chooser=window("Built-in examples");
+    // Selecting rows previews examples without closing the chooser or loading them.
+    click(r,sim,chooser->Pos.x+75,chooser->Pos.y+85);chooser=window("Built-in examples");
+    check(project.snapshot().devices.size()==1 && project.dirty() && !project.is_example(),"selecting an example changed the project before Load example");
+    bottom(r,sim,chooser,75);
     auto* unsaved=window("Unsaved changes");bottom(r,sim,unsaved,270);
     check(project.snapshot().devices.size()==1 && project.dirty(),"cancel did not protect unsaved work");
-    click(r,sim,140,17);chooser=window("Built-in examples");bottom(r,sim,chooser,75);unsaved=window("Unsaved changes");bottom(r,sim,unsaved,160);
+    click(r,sim,140,17);chooser=window("Built-in examples");
+    click(r,sim,chooser->Pos.x+75,chooser->Pos.y+68);chooser=window("Built-in examples");
+    bottom(r,sim,chooser,75);unsaved=window("Unsaved changes");bottom(r,sim,unsaved,160);
     check(project.is_example() && project.example_id()=="lan-services" && sim.net().devices.size()==6,"chooser did not generate the example and refresh simulation");
     const auto count=project.snapshot().devices.size(),revision=project.revision();
     double x,y;check(r.device_screen_pos(0,x,y),"example switch not visible");
