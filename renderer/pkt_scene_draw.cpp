@@ -99,14 +99,14 @@ Mat4 Mat4::operator*(const Mat4& other) const {
     for(int c=0;c<4;++c)for(int r=0;r<4;++r)for(int k=0;k<4;++k)result.v[c*4+r]+=v[k*4+r]*other.v[c*4+k];
     return result;
 }
-Mat4 Mat4::ortho(double left,double right,double bottom,double top,double near,double far) {
-    Mat4 m;m.v={2/(right-left),0,0,0, 0,2/(top-bottom),0,0, 0,0,-2/(far-near),0,
-        -(right+left)/(right-left),-(top+bottom)/(top-bottom),-(far+near)/(far-near),1};return m;
+Mat4 Mat4::ortho(double left,double right,double bottom,double top,double near_plane,double far_plane) {
+    Mat4 m;m.v={2/(right-left),0,0,0, 0,2/(top-bottom),0,0, 0,0,-2/(far_plane-near_plane),0,
+        -(right+left)/(right-left),-(top+bottom)/(top-bottom),-(far_plane+near_plane)/(far_plane-near_plane),1};return m;
 }
-Mat4 Mat4::frustum(double left,double right,double bottom,double top,double near,double far) {
-    Mat4 m;m.v={2*near/(right-left),0,0,0, 0,2*near/(top-bottom),0,0,
-        (right+left)/(right-left),(top+bottom)/(top-bottom),-(far+near)/(far-near),-1,
-        0,0,-2*far*near/(far-near),0};return m;
+Mat4 Mat4::frustum(double left,double right,double bottom,double top,double near_plane,double far_plane) {
+    Mat4 m;m.v={2*near_plane/(right-left),0,0,0, 0,2*near_plane/(top-bottom),0,0,
+        (right+left)/(right-left),(top+bottom)/(top-bottom),-(far_plane+near_plane)/(far_plane-near_plane),-1,
+        0,0,-2*far_plane*near_plane/(far_plane-near_plane),0};return m;
 }
 
 bool SceneDraw::init() {

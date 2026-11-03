@@ -10,8 +10,8 @@
 namespace pkt {
 struct Mat4 {
     std::array<double,16> v{1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
-    static Mat4 ortho(double left,double right,double bottom,double top,double near,double far);
-    static Mat4 frustum(double left,double right,double bottom,double top,double near,double far);
+    static Mat4 ortho(double left,double right,double bottom,double top,double near_plane,double far_plane);
+    static Mat4 frustum(double left,double right,double bottom,double top,double near_plane,double far_plane);
     Mat4 operator*(const Mat4& other) const;
 };
 

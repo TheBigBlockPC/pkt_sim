@@ -34,7 +34,11 @@ def main():
         with zipfile.ZipFile(buffer, "w", compression=compression) as z:
             z.comment = b"PTRE interoperability test"
             for name, data in entries.items():
-                z.writestr(name, data)
+                entry = zipfile.ZipInfo(name)
+                # ZipInfo replaces the host separator on Windows. Preserve the
+                # exact entry so malformed backslash paths reach the C++ reader.
+                entry.filename = name
+                z.writestr(entry, data, compress_type=compression)
         return buffer.getvalue()
 
     with tempfile.TemporaryDirectory(prefix="ptre-crosscheck-") as temp:

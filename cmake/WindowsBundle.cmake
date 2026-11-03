@@ -61,7 +61,7 @@ else()
     set(PKT_PE_COMMAND "${CMAKE_OBJDUMP}")
 endif()
 set_target_properties(pkt_reader pkt_sim pkt_renderer PROPERTIES PREFIX "")
-install(TARGETS pkt_app pkt_inspect pkt_sim_test pkt_reader pkt_sim pkt_renderer tinyxml2
+install(TARGETS pkt_app pkt_inspect pkt_sim_test pkt_reader pkt_sim pkt_renderer tinyxml2 imgui
     RUNTIME DESTINATION . COMPONENT Runtime)
 install(DIRECTORY "${PROJECT_SOURCE_DIR}/assets" DESTINATION . COMPONENT Runtime)
 install(DIRECTORY "${PKT_DEVICE_ASSET_DIR}" DESTINATION assets COMPONENT Runtime

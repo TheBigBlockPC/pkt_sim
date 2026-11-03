@@ -2,13 +2,20 @@ param(
     [string]$VcpkgRoot = $env:VCPKG_ROOT,
     [string]$BuildDir = "build/windows-msvc",
     [ValidateRange(1, 1024)]
-    [int]$Jobs = [Environment]::ProcessorCount,
+    [int]$Jobs = [Math]::Min(4, [Environment]::ProcessorCount),
     [switch]$SkipGraphicsTests
 )
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
 if ($env:OS -ne "Windows_NT") { throw "This script requires Windows x64." }
 $source = Split-Path -Parent $PSScriptRoot
+if (!$VcpkgRoot) {
+    # A normal terminal does not retain the VCPKG_ROOT set during setup.
+    $defaultVcpkgRoot = Join-Path $env:USERPROFILE "vcpkg"
+    if (Test-Path (Join-Path $defaultVcpkgRoot "scripts/buildsystems/vcpkg.cmake")) {
+        $VcpkgRoot = $defaultVcpkgRoot
+    }
+}
 if (!$VcpkgRoot) {
     throw "Set VCPKG_ROOT or pass -VcpkgRoot C:\path\to\vcpkg. See doc/build-from-source.md."
 }

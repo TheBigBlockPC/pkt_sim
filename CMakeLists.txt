@@ -125,7 +125,14 @@ if(WIN32)
 endif()
 
 # ------------------------------------------------------------------ imgui ---
-add_library(imgui STATIC
+if(WIN32)
+    # The renderer and its consumers must share ImGui's current context.
+    # A static copy in each DLL/executable gives consumers an empty context.
+    set(_pkt_imgui_type SHARED)
+else()
+    set(_pkt_imgui_type STATIC)
+endif()
+add_library(imgui ${_pkt_imgui_type}
     third_party/imgui/imgui.cpp
     third_party/imgui/imgui_draw.cpp
     third_party/imgui/imgui_tables.cpp

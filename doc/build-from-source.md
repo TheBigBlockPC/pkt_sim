@@ -187,9 +187,10 @@ git clone https://github.com/microsoft/vcpkg.git "$env:USERPROFILE\vcpkg"
 $env:VCPKG_ROOT = "$env:USERPROFILE\vcpkg"
 ```
 
-If vcpkg is already installed, set `VCPKG_ROOT` to that checkout instead. This
-variable applies to the current terminal. There is no need to run `vcpkg
-integrate install` or manually install individual packages. CMake's manifest
+The build helper automatically finds vcpkg at `$env:USERPROFILE\vcpkg`.
+For another location, set `VCPKG_ROOT` or pass `-VcpkgRoot` to the helper.
+The environment variable applies to the current terminal. There is no need to
+run `vcpkg integrate install` or manually install individual packages. CMake's manifest
 mode builds `zlib`, `glfw3`, `libwebp` and `cryptopp` for `x64-windows`. Crypto++
 provides Twofish/EAX without a Libgcrypt or Libgpg-error DLL. Dependency sources
 and native build tools are downloaded on the first configure; internet access
@@ -204,7 +205,8 @@ is required for that step.
 
 The wrapper invokes `tools/build-windows.ps1`, configures **Visual Studio 17
 2022**, builds **Release**, runs CTest, installs the portable tree, and creates
-a ZIP. It checks every command's exit code and stops on failure. PowerShell
+a ZIP. Compilation defaults to at most four parallel jobs to limit memory use.
+It checks every command's exit code and stops on failure. PowerShell
 requires the `.\` prefix when invoking a file in the current directory. In
 Command Prompt use `build-windows.bat`.
 

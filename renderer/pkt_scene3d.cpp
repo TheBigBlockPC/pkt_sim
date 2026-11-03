@@ -278,10 +278,10 @@ void PktRenderer::draw_scene3d() {
     int left=int(225.*fw/w),bottom=int(190.*fh/h),width=int((w-655.)*fw/w),height=int((h-268.)*fh/h);
     if(width<=0 || height<=0)return;
     glViewport(left,bottom,width,height);glEnable(GL_SCISSOR_TEST);glScissor(left,bottom,width,height);
-    double near=.03,far=200000,k=std::tan(pi/6)*near;
+    double near_plane=.03,far_plane=200000,k=std::tan(pi/6)*near_plane;
     auto r=camera3d_.right(),u=camera3d_.up(),f=camera3d_.forward(),eye=camera3d_.eye;
     Mat4 view{{r.x,u.x,-f.x,0,r.y,u.y,-f.y,0,r.z,u.z,-f.z,0,-dot(r,eye),-dot(u,eye),dot(f,eye),1}};
-    draw.start(Mat4::frustum(-k*width/height,k*width/height,-k,k,near,far),view);
+    draw.start(Mat4::frustum(-k*width/height,k*width/height,-k,k,near_plane,far_plane),view);
     glFrontFace(GL_CCW);glCullFace(GL_BACK);glEnable(GL_CULL_FACE);culled_world3d_=glIsEnabled(GL_CULL_FACE)==GL_TRUE;
     glEnable(GL_DEPTH_TEST);draw.lighting(true);
     glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
