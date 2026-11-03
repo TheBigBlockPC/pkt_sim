@@ -68,6 +68,7 @@ void PktRenderer::enter_location(int node) {
     location_=node; physical_=true; rebuild_view();
 }
 void PktRenderer::rebuild_view() {
+    cable_cache_valid3d_=false;
     if(!snap_ || !net_)return;
     places_.clear();pos_=logical_pos_;device_place_.assign(pos_.size(),-1);
     background_={};bg_width_=bg_height_=0;bg_tiled_=false;

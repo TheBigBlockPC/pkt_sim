@@ -49,7 +49,13 @@ multiple rows and transformed equipment. Simulation packet markers travel along
 these same paths. Sockets and cable ends share the same layout, including
 multiple port rows and transformed devices. Capped continuous cable meshes,
 connector plugs and a minimum-width depth-tested stroke keep leads attached and
-readable when zoomed out. This is illustrative cable
+readable when zoomed out. Bright cable colors have a dark contrasting edge;
+selecting or hovering over equipment highlights its attached leads in gold.
+Routing reuses clear lanes, checks clearance along rounded cable segments, and
+adds small rounded detours at crowded crossings. Routes are cached during camera
+movement and packet playback and update when equipment moves. Routing is best
+effort in crowded layouts; collapsed destinations still share a socket, and
+overlapping saved socket positions cannot always be separated. This is illustrative cable
 routing; it does not reconstruct Packet Tracer's saved physical cable routes.
 
 ## Rack-mounted equipment
@@ -132,6 +138,10 @@ occupancy, full-rack rejection, legacy transform repair, live constrained drag
 previews, exact socket endpoints for transformed multi-row chassis, framebuffer coverage
 of thin cable runs, and wireless
 packet delivery without a physical cable path.
+
+`pkt_cable3d_regression` checks clearance between 24 reversed rack patch leads
+(including their socket fan-outs), room-level crossings, exact socket attachment,
+camera-independent routes, and rerouting after equipment moves and Undo.
 
 
 ## Floor and face culling

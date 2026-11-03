@@ -84,7 +84,7 @@ public:
     enum class GizmoMode { Move, Rotate, Scale };
     void set_gizmo_mode(GizmoMode mode);
     bool gizmo_handle_screen_pos(int handle, double& x, double& y) const;
-    std::vector<Vec3> debug_wire_path3d(int from, int to) const;
+    std::vector<Vec3> debug_wire_path3d(int from, int to, const std::string& from_port = {}) const;
     bool debug_device_transform3d(int device, Transform3D& transform) const;
     bool debug_world_screen3d(Vec3 point,double& x,double& y) const { return view_3d() && screen3d(point,x,y); }
     bool debug_port_anchor3d(int device,const std::string& port,Vec3& anchor) const;
@@ -214,7 +214,10 @@ private:
     bool wireless_wire3d(const Wire& wire) const;
     bool radio_endpoint3d(const std::vector<Item3D>& items,int device,Vec3& point) const;
     struct CablePath3D { int wire=-1; std::vector<Vec3> points; };
-    std::vector<CablePath3D> cable_paths3d(const std::vector<Item3D>& items) const;
+    mutable bool cable_cache_valid3d_=false;
+    mutable std::vector<Item3D> cable_items3d_;
+    mutable std::vector<CablePath3D> cable_cache3d_;
+    const std::vector<CablePath3D>& cable_paths3d(const std::vector<Item3D>& items) const;
     bool cable_endpoint3d(const std::vector<Item3D>& items,int device,const std::string& port,Vec3& anchor,Vec3& outward) const;
     GizmoMode gizmo_mode_=GizmoMode::Move;
     bool gizmo_drag_=false,gizmo_snap_=false;

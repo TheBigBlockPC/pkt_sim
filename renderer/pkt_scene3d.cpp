@@ -66,11 +66,13 @@ void cable_mesh(SceneDraw& draw,const std::vector<Vec3>& input,double radius) {
         if(length(u)<1e-6)u=cross(tangent,std::abs(tangent.z)>.9?Vec3{1,0,0}:Vec3{0,0,1});
         u=unit(u);previous=u;rings.push_back({path[n],u,cross(tangent,u)});
     }
-    for(size_t n=1;n<rings.size();++n) {
-        draw.mesh(Primitive::QuadStrip);
-        for(int i=0;i<=8;++i){double a=i*2*pi/8;for(const auto& ring:{rings[n],rings[n-1]}){auto radial=ring.u*std::cos(a)+ring.v*std::sin(a);normal(draw,radial);vertex(draw,ring.center+radial*radius);}}
-        draw.submit();
+    draw.mesh(Primitive::Triangles);
+    auto rim=[&](size_t n,int i){double a=i*2*pi/8;const auto& ring=rings[n];auto radial=ring.u*std::cos(a)+ring.v*std::sin(a);normal(draw,radial);vertex(draw,ring.center+radial*radius);};
+    for(size_t n=1;n<rings.size();++n)for(int i=0;i<8;++i) {
+        rim(n,i);rim(n-1,i);rim(n-1,i+1);
+        rim(n,i);rim(n-1,i+1);rim(n,i+1);
     }
+    draw.submit();
     for(size_t end:{size_t(0),rings.size()-1}) {
         const auto& ring=rings[end];normal(draw,unit(end?path.back()-path[path.size()-2]:path[0]-path[1]));
         draw.mesh(Primitive::TriangleFan);vertex(draw,ring.center);for(int n=0;n<=8;++n){double a=(end?1:-1)*n*2*pi/8;vertex(draw,ring.center+(ring.u*std::cos(a)+ring.v*std::sin(a))*radius);}draw.submit();
@@ -293,17 +295,25 @@ void PktRenderer::draw_scene3d() {
     for(const auto& item:items){auto p=vec(item.transform.position);double rx=item.size.x*item.transform.scale[0]*.7,ry=item.size.y*item.transform.scale[1]*.7;
         draw.mesh(Primitive::TriangleFan);draw.color(0,0,0,.28f);vertex(draw,{p.x,p.y,.003});draw.color(0,0,0,0);for(int n=0;n<=24;++n)vertex(draw,{p.x+rx*std::cos(n*2*pi/24),p.y+ry*std::sin(n*2*pi/24),.003});draw.submit();}
     glDepthMask(GL_TRUE);draw.lighting(true);
-    auto cable_paths=cable_paths3d(items);
+    const auto& cable_paths=cable_paths3d(items);
     for(const auto& path:cable_paths) {
         const auto& wire=wires_[path.wire];
         bool up=true;if(wire.sim_link>=0){const auto& l=net_->links[wire.sim_link];up=net_->devices[l.a/1000].ifaces[l.a%1000].up && net_->devices[l.b/1000].ifaces[l.b%1000].up;}
-        if(!up)material(draw,.8f,.15f,.18f);else if(wire.type.find("Fiber")!=std::string::npos)material(draw,.15f,.85f,.65f);else if(wire.type.find("Console")!=std::string::npos)material(draw,.2f,.65f,.95f);else if(wire.type.find("erial")!=std::string::npos)material(draw,.3f,.8f,.4f);else material(draw,.19f,.42f,.85f);
-        // Keep subpixel cable runs continuous when zoomed out. The depth-
-        // tested centre stroke fills MSAA coverage gaps in a thin tube without
-        // drawing through equipment; close-up geometry keeps its round shape.
-        draw.lighting(false);glDepthMask(GL_FALSE);draw.line_width(1.6f);draw.mesh(Primitive::LineStrip);
+        std::array<float,3> color;
+        if(!up)color={1.f,.25f,.28f};else if(wire.type.find("Fiber")!=std::string::npos)color={.2f,1.f,.68f};else if(wire.type.find("Console")!=std::string::npos)color={.3f,.85f,1.f};else if(wire.type.find("erial")!=std::string::npos)color={.5f,.95f,.3f};else color={.26f,.60f,1.f};
+        bool focused=(selected_>=0 && (wire.a==selected_ || wire.b==selected_)) || (hover_>=0 && (wire.a==hover_ || wire.b==hover_));
+        // Screen-space jackets stay readable over both bright floors and dark
+        // chassis. The color core writes depth so a farther cable cannot paint
+        // across a nearer one, irrespective of topology/draw order. Real tubes take
+        // over close up, retaining round, lit geometry and exact socket ends.
+        draw.lighting(false);glDepthMask(GL_FALSE);draw.line_width(focused?5.f:4.f);
+        if(focused)material(draw,1.f,.76f,.24f);else material(draw,.025f,.045f,.075f);
+        draw.mesh(Primitive::LineStrip);
         for(auto p:path.points)vertex(draw,p);
-        draw.submit();draw.line_width(1);glDepthMask(GL_TRUE);draw.lighting(true);
+        draw.submit();
+        glDepthMask(GL_TRUE);draw.color(color.data());draw.line_width(focused?3.f:2.4f);draw.mesh(Primitive::LineStrip);
+        for(auto p:path.points)vertex(draw,p);
+        draw.submit();draw.line_width(1);draw.lighting(true);
         cable_mesh(draw,path.points,.003);
 
         for(const auto& endpoint:{std::make_pair(wire.a,wire.from_port),std::make_pair(wire.b,wire.to_port)}) {
