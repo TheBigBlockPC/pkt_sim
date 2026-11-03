@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -82,6 +83,57 @@ class DeviceDescriptorTests(unittest.TestCase):
                 self.change("device.json", lambda d: d["assets"].update(icon=reference))
                 with self.assertRaises(DescriptorError):
                     read_descriptor(self.device)
+
+    def test_packaged_obj_model_dependencies(self):
+        (self.device / "assets/body.obj").write_text("mtllib body.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")
+        (self.device / "assets/body.mtl").write_text("newmtl shell\nmap_Kd skin.png\n")
+        self.change("hardware.json", lambda h: h["physical"].update(model="assets/body.obj"))
+        with self.assertRaisesRegex(DescriptorError, "missing referenced file"):
+            read_descriptor(self.device)
+        shutil.copyfile(ROOT / "assets/textures/wood.png", self.device / "assets/skin.png")
+        files = read_descriptor(self.device)
+        self.assertIn("assets/body.obj", files)
+        self.assertIn("assets/body.mtl", files)
+        self.assertIn("assets/skin.png", files)
+        (self.device / "assets/body.mtl").write_text("newmtl shell\nmap_Kd ../outside.png\n")
+        with self.assertRaisesRegex(DescriptorError, "unsafe path"):
+            read_descriptor(self.device)
+
+    def test_packaged_glb_model_dependencies(self):
+        contents = json.dumps({"asset": {"version": "2.0"}, "images": [{"uri": "skin.png"}]}).encode()
+        contents += b" " * (-len(contents) % 4)
+        binary = struct.pack("<5I", 0x46546C67, 2, 20 + len(contents), len(contents), 0x4E4F534A) + contents
+        (self.device / "assets/body.glb").write_bytes(binary)
+        self.change("hardware.json", lambda h: h["physical"].update(model="assets/body.glb"))
+        with self.assertRaisesRegex(DescriptorError, "missing referenced file"):
+            read_descriptor(self.device)
+        shutil.copyfile(ROOT / "assets/textures/wood.png", self.device / "assets/skin.png")
+        self.assertEqual(read_descriptor(self.device)["assets/body.glb"], binary)
+        (self.device / "assets/body.glb").write_bytes(b"invalid")
+        with self.assertRaisesRegex(DescriptorError, "truncated GLB"):
+            read_descriptor(self.device)
+
+    def test_packaged_ply_models(self):
+        model = self.device / "assets/body.ply"
+        contents = (b"ply\nformat ascii 1.0\ncomment TextureFile skin.png\n"
+                    b"element vertex 3\nproperty float x\nproperty float y\nproperty float z\n"
+                    b"element face 1\nproperty list uchar int vertex_indices\nend_header\n"
+                    b"0 0 0\n1 0 0\n0 1 0\n3 0 1 2\n")
+        model.write_bytes(contents)
+        self.change("hardware.json", lambda h: h["physical"].update(model="assets/body.ply"))
+        with self.assertRaisesRegex(DescriptorError, "missing referenced file"):
+            read_descriptor(self.device)
+        shutil.copyfile(ROOT / "assets/textures/wood.png", self.device / "assets/skin.png")
+        self.assertEqual(read_descriptor(self.device)["assets/body.ply"], contents)
+        model.write_bytes(contents.replace(b"skin.png", b"../skin.png"))
+        with self.assertRaisesRegex(DescriptorError, "unsafe path"):
+            read_descriptor(self.device)
+        model.write_bytes(b"invalid")
+        with self.assertRaises(DescriptorError):
+            read_descriptor(self.device)
+        for encoding in (b"binary_little_endian", b"binary_big_endian"):
+            model.write_bytes(contents.replace(b"ascii", encoding).split(b"end_header\n")[0] + b"end_header\n\x00\xff")
+            self.assertIn("assets/body.ply", read_descriptor(self.device))
 
     def test_duplicate_ports_and_layout_mismatch(self):
         self.change("hardware.json", lambda h: h["ports"].append(h["ports"][0]))

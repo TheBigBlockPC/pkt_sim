@@ -17,6 +17,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -137,7 +138,7 @@ void NetworkProject::create(const std::string& name) {
     document_.snapshots.push_back(std::move(s));name_=name;path_.clear();asset_source_.clear();example_id_.clear();package_files_.clear();scene_={};undo_.clear();redo_.clear();dirty_=false;++revision_;++simulation_revision_;++asset_revision_;
 }
 void NetworkProject::open(const std::string& path) {
-    auto text=read_file(path);Document next;ProjectFiles files;std::string name=std::filesystem::path(path).stem().string();
+    auto text=read_file(path,std::numeric_limits<size_t>::max());Document next;ProjectFiles files;std::string name=std::filesystem::path(path).stem().string();
     auto ext=lower(std::filesystem::path(path).extension().string());
     if(ext==".ptre" || text.compare(0,4,"PK\003\004")==0)next=decode_ptre(text,&name,&files);
     else if(ext==".netsim" || text.substr(0,1024).find("<NETSIM")!=std::string::npos)next=decode_project(text,&name);
@@ -147,7 +148,21 @@ void NetworkProject::open(const std::string& path) {
     if(files.count("scene/physical.xml")) {
         next_scene=decode_physical_scene(files.at("scene/physical.xml"));
         auto texture=[&](const std::string& path){if(path.rfind("assets/textures/",0)==0){require(files.count(path),"Missing physical scene texture");next_scene.textures[path]=files.at(path);}};
-        for(const auto& cube:next_scene.cubes)texture(cube.texture);
+        auto binding=[&](const ModelBinding& b,const Model3D* fallback=nullptr){
+            const Model3D* model=fallback;
+            if(!b.model.empty()) {
+                require(files.count(b.model),"Missing physical scene model");
+                if(!next_scene.models.count(b.model))next_scene.models[b.model]=decode_model3d(files.at(b.model));
+                model=next_scene.models.at(b.model).get();
+            }
+            require(b.textures.empty() || model,"Material override has no model");
+            for(const auto& part:b.textures){require(model && part.first<model->parts.size(),"Invalid model part index");texture(part.second);}
+        };
+        for(const auto& cube:next_scene.cubes){texture(cube.texture);binding(cube);}
+        for(const auto& b:next_scene.device_models){
+            auto d=std::find_if(next.snapshots[0].devices.begin(),next.snapshots[0].devices.end(),[&](const Device& d){return d.ref_id==b.first;});
+            require(d!=next.snapshots[0].devices.end(),"Model refers to missing device");binding(b.second,d->descriptor?d->descriptor->model3d.get():nullptr);
+        }
         for(const auto& floor:next_scene.floors)texture(floor.second);
     }
     auto imported_slots=rack_layout(next.snapshots[0]);
@@ -166,10 +181,11 @@ void NetworkProject::save(const std::string& path) {
     auto files=package_files_;
     if(ext==".ptre") {
         files["scene/physical.xml"]=encode_physical_scene(scene_);
+        for(const auto& model:scene_.models)files[model.first]=encode_model3d(*model.second);
         for(const auto& texture:scene_.textures)files[texture.first]=texture.second;
     }
     // Scene-only edits cannot be represented by the standalone network format.
-    require(ext==".ptre" || (scene_.cubes.empty() && scene_.devices.empty() && scene_.floors.empty()),"Save as .ptre to retain 3D scene objects and transforms");
+    require(ext==".ptre" || (scene_.cubes.empty() && scene_.devices.empty() && scene_.floors.empty() && scene_.device_models.empty()),"Save as .ptre to retain 3D scene objects and transforms");
     atomic_write(file,ext==".ptre"?encode_ptre(portable,title,files):encode_project(portable,title));name_=title;path_=file.string();dirty_=false;
     if(is_example()){example_id_.clear();++revision_;}
 }
@@ -293,7 +309,7 @@ void NetworkProject::remove_device(int dev) {
     require(dev>=0 && dev<int(snapshot().devices.size()),"Device no longer exists");checkpoint();auto& s=document_.snapshots[0];
     s.links.erase(std::remove_if(s.links.begin(),s.links.end(),[&](const Link& l){return l.source==dev || l.target==dev;}),s.links.end());
     for(auto& l:s.links){if(l.source>dev)--l.source;if(l.target>dev)--l.target;}
-    scene_.devices.erase(s.devices[dev].ref_id);s.devices.erase(s.devices.begin()+dev);if(dev<int(s.physical.placements.size()))s.physical.placements.erase(s.physical.placements.begin()+dev);reindex(s);changed();
+    scene_.device_models.erase(s.devices[dev].ref_id);scene_.devices.erase(s.devices[dev].ref_id);s.devices.erase(s.devices.begin()+dev);if(dev<int(s.physical.placements.size()))s.physical.placements.erase(s.physical.placements.begin()+dev);reindex(s);changed();
 }
 void NetworkProject::move_device(int dev,double x,double y,bool physical) {
     require(dev>=0 && dev<int(snapshot().devices.size()) && std::isfinite(x) && std::isfinite(y),"Invalid device position");
@@ -411,6 +427,8 @@ void NetworkProject::update_scene_cube(const SceneCube& cube) {
     validate_transform(cube.transform);
     require(cube.texture=="wood" || cube.texture=="metal" || cube.texture=="concrete" || scene_.textures.count(cube.texture),"Unknown scene texture");
     auto it=std::find_if(scene_.cubes.begin(),scene_.cubes.end(),[&](const SceneCube& c){return c.id==cube.id;});require(it!=scene_.cubes.end(),"Scene object no longer exists");
+    if(!cube.model.empty())require(scene_.models.count(cube.model),"Unknown scene model");
+    for(const auto& part:cube.textures){require(!cube.model.empty() && part.first<scene_.models.at(cube.model)->parts.size(),"Invalid model part");require(part.second=="wood" || part.second=="metal" || part.second=="concrete" || scene_.textures.count(part.second),"Unknown part texture");}
     checkpoint(false);*it=cube;changed(false);
 }
 void NetworkProject::remove_scene_cube(const std::string& id) {
@@ -496,6 +514,53 @@ void NetworkProject::set_background_tiled(bool physical,const std::string& conta
     auto target=background_ref(document_.snapshots[0],physical,container);
     if(target.tiled==tiled)return;
     checkpoint(false);target.tiled=tiled;changed(false);
+}
+
+std::string NetworkProject::next_scene_model_key() const {
+    int i=1;std::string key;do{key="assets/models/model-"+std::to_string(i++)+".pmesh";}while(scene_.models.count(key) || package_files_.count(key));return key;
+}
+std::shared_ptr<const Model3D> NetworkProject::scene_model(const ModelBinding& binding) const {
+    auto it=scene_.models.find(binding.model);return it==scene_.models.end()?nullptr:it->second;
+}
+ModelBinding NetworkProject::device_model_binding(int device) const {
+    require(device>=0 && device<int(snapshot().devices.size()),"Invalid device");
+    auto it=scene_.device_models.find(snapshot().devices[device].ref_id);return it==scene_.device_models.end()?ModelBinding{}:it->second;
+}
+std::shared_ptr<const Model3D> NetworkProject::device_model(int device) const {
+    auto binding=device_model_binding(device);if(!binding.model.empty())return scene_model(binding);
+    auto descriptor=snapshot().devices[device].descriptor;return descriptor?descriptor->model3d:nullptr;
+}
+std::string NetworkProject::import_scene_model(const std::string& location,const Transform3D& transform,const std::string& path) {
+    validate_transform(transform);require(scene_.cubes.size()<10000,"Too many scene objects");
+    auto model=import_model3d_file(path);auto key=next_scene_model_key();SceneCube c;int i=1;
+    do{c.id="model:"+std::to_string(i++);}while(std::any_of(scene_.cubes.begin(),scene_.cubes.end(),[&](const SceneCube& a){return a.id==c.id;}));
+    c.name=std::filesystem::path(path).stem().string();c.location=location;c.transform=transform;c.model=key;
+    // The supplied position is on the ground; centre the model above it.
+    c.transform.position[2]+=model->size[2]*transform.scale[2]/2;validate_transform(c.transform);
+    checkpoint(false);scene_.models[key]=std::move(model);scene_.cubes.push_back(c);changed(false);return c.id;
+}
+void NetworkProject::import_device_model(int device,const std::string& path) {
+    require(device>=0 && device<int(snapshot().devices.size()),"Invalid device");auto model=import_model3d_file(path);auto key=next_scene_model_key();
+    checkpoint(false);scene_.models[key]=std::move(model);scene_.device_models[snapshot().devices[device].ref_id]={key,{}};changed(false);
+}
+void NetworkProject::clear_device_model(int device) {
+    require(device>=0 && device<int(snapshot().devices.size()),"Invalid device");
+    auto key=snapshot().devices[device].ref_id;if(!scene_.device_models.count(key))return;checkpoint(false);scene_.device_models.erase(key);changed(false);
+}
+void NetworkProject::set_model_texture(const std::string& target,int device,size_t part,const std::string& texture) {
+    require(texture.empty() || texture=="wood" || texture=="metal" || texture=="concrete" || scene_.textures.count(texture),"Unknown model texture");
+    auto it=std::find_if(scene_.cubes.begin(),scene_.cubes.end(),[&](const SceneCube& c){return c.id==target;});
+    auto model=target.empty()?device_model(device):(it==scene_.cubes.end()?nullptr:scene_model(*it));require(model && part<model->parts.size(),"Invalid model part");
+    checkpoint(false);auto& binding=target.empty()?scene_.device_models[snapshot().devices[device].ref_id]:static_cast<ModelBinding&>(*it);
+    if(texture.empty())binding.textures.erase(part);else binding.textures[part]=texture;
+    if(target.empty() && binding.model.empty() && binding.textures.empty())scene_.device_models.erase(snapshot().devices[device].ref_id);
+    changed(false);
+}
+void NetworkProject::import_model_texture(const std::string& target,int device,size_t part,const std::string& path) {
+    auto bytes=read_scene_png(path);auto it=std::find_if(scene_.cubes.begin(),scene_.cubes.end(),[&](const SceneCube& c){return c.id==target;});
+    auto model=target.empty()?device_model(device):(it==scene_.cubes.end()?nullptr:scene_model(*it));require(model && part<model->parts.size(),"Invalid model part");
+    auto key=next_scene_texture_key();checkpoint(false);scene_.textures[key]=std::move(bytes);
+    auto& binding=target.empty()?scene_.device_models[snapshot().devices[device].ref_id]:static_cast<ModelBinding&>(*it);binding.textures[part]=key;changed(false);
 }
 
 }

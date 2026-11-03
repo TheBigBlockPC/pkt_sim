@@ -178,7 +178,7 @@ std::shared_ptr<const DeviceDescriptor> decode_device_descriptor(const std::vect
         std::transform(name.begin(),name.end(),name.begin(),[](unsigned char c){return char(std::tolower(c));});
         require(folded.insert(name).second,"case-insensitive path collision");
         auto suffix=std::filesystem::path(file.first).extension().string();
-        require(suffix==".json" || suffix==".svg" || suffix==".png" || suffix==".webp" || suffix==".lua" || suffix==".md","unsupported member type");
+        require(suffix==".json" || suffix==".svg" || suffix==".png" || suffix==".webp" || suffix==".lua" || suffix==".md" || suffix==".glb" || suffix==".obj" || suffix==".ply" || suffix==".mtl" || suffix==".jpg" || suffix==".jpeg","unsupported member type");
         if(suffix==".json")require(parse(file.second).is_object(),"JSON document must be an object");
         if(suffix==".lua")require(file.second.size()<=1024*1024,"script exceeds 1 MiB");
     }
@@ -201,6 +201,10 @@ std::shared_ptr<const DeviceDescriptor> decode_device_descriptor(const std::vect
     const auto& physical=d.hardware.at("physical");auto mount=string(physical,"mount");
     require(physical.at("rack_units").is_number_integer(),"invalid rack units");d.rack_units=physical.at("rack_units").get<int>();
     require((mount=="rack" && d.rack_units>0 && d.rack_units<=42) || (mount=="desktop" && d.rack_units==0),"invalid mount/rack units");
+    if(physical.contains("model")){
+        auto member=ref(d.files,physical,"model");
+        d.model3d=import_model3d(member,[&](const std::string& name){path(d.files,name);return d.files.at(name);});
+    }
     const auto& dims=physical.at("dimensions_mm");d.size={number(dims,"width",.001,10000)/1000,number(dims,"depth",.001,10000)/1000,number(dims,"height",.001,10000)/1000};
     string(physical,"geometry_notes");require(d.hardware.at("specifications").is_object(),"missing specifications");
     const auto& panels=physical.at("panels");require(panels.is_object() && panels.contains("front") && panels.contains("rear"),"missing panels");

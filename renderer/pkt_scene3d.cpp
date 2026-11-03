@@ -159,7 +159,7 @@ std::vector<PktRenderer::Item3D> PktRenderer::scene_items3d() const {
         item.transform.position={right+1.1+portal_index*1.1,front-.8,.3};++portal_index;items.push_back(item);
     }
     if(project_)for(const auto& cube:project_->physical_scene().cubes)if(cube.location==scene_location_key()) {
-        Item3D item;item.cube=cube.id;item.size={1,1,1};item.transform=cube.transform;items.push_back(item);
+        Item3D item;item.cube=cube.id;auto model=project_->scene_model(cube);item.size=model?vec(model->size):Vec3{1,1,1};item.transform=cube.transform;items.push_back(item);
     }
     if(drag3d_)for(auto& i:items)if((i.device>=0 && i.device==drag_item3d_.device) || (!i.cube.empty() && i.cube==drag_item3d_.cube))i.transform=constrain_item_transform3d(i,drag_item3d_.transform);
     return items;
@@ -326,8 +326,10 @@ void PktRenderer::draw_scene3d() {
     for(const auto& item:items) {
         draw.push_model();transform(draw,item.transform);auto size=item.size;
         if(!item.cube.empty()) {
-            Texture texture;for(const auto& c:project_->physical_scene().cubes)if(c.id==item.cube){texture=material_texture3d(c.texture);break;}
-            material(draw,.9f,.9f,.9f);box(draw,size,{},texture);
+            for(const auto& c:project_->physical_scene().cubes)if(c.id==item.cube){
+                if(auto model=project_->scene_model(c))draw_model3d(model,c,size);
+                else {material(draw,.9f,.9f,.9f);box(draw,size,{},material_texture3d(c.texture));}break;
+            }
         }else if(item.place!=-1) {
             if(item.portal) {
                 material(draw,.40f,.27f,.60f);box(draw,size,{},metal);
@@ -346,6 +348,9 @@ void PktRenderer::draw_scene3d() {
             const auto& d=snap_->devices[item.device];auto family=device_family(d.kind,d.model);
             bool server=d.kind.find("Server")!=std::string::npos,laptop=d.kind.find("Laptop")!=std::string::npos && rack_container(*snap_,item.device)<0;
             bool host=family==DeviceFamily::Host && size.z>.3 && !server && rack_container(*snap_,item.device)<0;
+            auto custom=project_?project_->device_model(item.device):(d.descriptor?d.descriptor->model3d:nullptr);
+            if(custom)draw_model3d(custom,project_?project_->device_model_binding(item.device):ModelBinding{},size);
+            else {
             if(host) {
                 material(draw,.17f,.21f,.26f);box(draw,{.32,.08,.24},{-.06,0,.1},metal);material(draw,.08f,.28f,.4f);box(draw,{.28,.008,.19},{-.06,-.045,.1});
                 material(draw,.35f,.39f,.44f);box(draw,{.025,.05,.18},{-.06,0,-.10});box(draw,{.24,.19,.025},{-.06,0,-.24});box(draw,{.12,.26,.36},{.18,.01,-.08},metal);
@@ -372,6 +377,7 @@ void PktRenderer::draw_scene3d() {
                     else {draw.uv(0,1);draw.vertex(x,y,-z);draw.uv(1,1);draw.vertex(-x,y,-z);draw.uv(1,0);draw.vertex(-x,y,z);draw.uv(0,0);draw.vertex(x,y,z);}
                     draw.submit();draw.texture(0);
                 }
+            }
             }
             const auto& ports=d.ports;auto layout=port_layout3d(item.device,size);
             for(size_t n=0;n<ports.size();++n) {
@@ -457,6 +463,53 @@ void PktRenderer::draw_scene3d() {
     glDisable(GL_SCISSOR_TEST);
 }
 
+void PktRenderer::clear_model_gpu() {
+    for(const auto& entry:model_gpu_)for(const auto& part:entry.second.parts)scene_draw_.delete_mesh(part.mesh);
+    model_gpu_.clear();material_gpu_.clear();material_revision_=~uint64_t(0);
+}
+void PktRenderer::invalidate_model_textures() {
+    material_gpu_.clear();material_revision_=~uint64_t(0);
+    for(auto& entry:model_gpu_)for(auto& part:entry.second.parts){part.texture={};part.texture_ready=false;}
+}
+void PktRenderer::prune_model_gpu() {
+    for(auto it=model_gpu_.begin();it!=model_gpu_.end();) {
+        if(it->second.owner.expired()){
+            for(const auto& part:it->second.parts)scene_draw_.delete_mesh(part.mesh);
+            it=model_gpu_.erase(it);
+        }else ++it;
+    }
+}
+void PktRenderer::draw_model3d(std::shared_ptr<const Model3D> model,const ModelBinding& binding,Vec3 size) {
+    auto& draw=scene_draw_;auto found=model_gpu_.find(model.get());
+    if(found==model_gpu_.end()) {
+        found=model_gpu_.try_emplace(model.get()).first;auto& gpu=found->second;gpu.owner=model;
+        try {
+            for(const auto& part:model->parts) {
+                // Immutable model data is converted and uploaded only once.
+                std::vector<SceneDraw::Vertex> vertices;vertices.reserve(part.vertices.size());
+                for(const auto& v:part.vertices){SceneDraw::Vertex out;
+                    for(int i=0;i<3;++i){out.position[i]=float(v.position[i]);out.normal[i]=float(v.normal[i]);}
+                    for(int i=0;i<4;++i)out.color[i]=part.color[i]*v.color[i];
+                    out.uv={float(v.uv[0]),float(v.uv[1])};vertices.push_back(out);
+                }
+                gpu.parts.push_back({});auto& p=gpu.parts.back();p.mesh=draw.upload_mesh(vertices);
+            }
+        }catch(...){for(const auto& part:gpu.parts)draw.delete_mesh(part.mesh);model_gpu_.erase(found);throw;}
+    }
+    draw.push_model();draw.scale(size.x/model->size[0],size.y/model->size[1],size.z/model->size[2]);
+    for(size_t i=0;i<model->parts.size();++i){const auto& part=model->parts[i];auto& gpu=found->second.parts[i];
+        if(!gpu.texture_ready){
+            if(!part.image.empty())gpu.texture=textures_.load("model-image:"+std::to_string(std::hash<std::string>{}(part.image)),{part.image.begin(),part.image.end()});
+            gpu.texture_ready=true;
+        }
+        auto override=binding.textures.find(i);
+        auto texture=override==binding.textures.end()?gpu.texture:material_texture3d(override->second);
+        if(part.double_sided)glDisable(GL_CULL_FACE);
+        draw.texture(texture.id);draw.draw_mesh(gpu.mesh);draw.texture(0);
+        if(part.double_sided)glEnable(GL_CULL_FACE);
+    }
+    draw.pop_model();
+}
 void PktRenderer::draw_scene3d_tools() {
     ImGuiIO& io=ImGui::GetIO();ImGui::SetNextWindowPos({225,io.DisplaySize.y-190});ImGui::SetNextWindowSize({io.DisplaySize.x-655,190});
     ImGui::Begin("Physical scene objects",nullptr,ImGuiWindowFlags_NoMove|ImGuiWindowFlags_NoResize);
@@ -466,6 +519,11 @@ void PktRenderer::draw_scene3d_tools() {
             Transform3D t;Vec3 p;double x=(225+io.DisplaySize.x-430)/2,y=(78+io.DisplaySize.y-190)/2;
             if(ground3d(x,y,0,p))t.position={p.x,p.y,.5};else t.position={camera3d_.eye.x,camera3d_.eye.y,.5};
             cube_selection_=project_->add_scene_cube(scene_location_key(),t);selected_=-1;editor_.tool=EditorState::Select;
+        }
+        ImGui::SameLine();if(ImGui::Button("Import model...")) {
+            Vec3 p;Transform3D t;double x=(225+io.DisplaySize.x-430)/2,y=(78+io.DisplaySize.y-190)/2;
+            if(ground3d(x,y,0,p))t.position={p.x,p.y,0};else t.position={camera3d_.eye.x,camera3d_.eye.y,0};
+            editor_.model_spawn=t;choose_png(EditorState::SceneModel,scene_location_key());
         }
         ImGui::SameLine();ImGui::SetNextItemWidth(150);
         if(ImGui::BeginCombo("##sceneobjects",cube_selection_.empty()?"Scene objects":cube_selection_.c_str())) {
@@ -477,7 +535,7 @@ void PktRenderer::draw_scene3d_tools() {
         bool device=!found && selected_>=0 && selected_<int(pos_.size()) && pos_[selected_].valid;
         bool mounted=device && rack_container(*snap_,selected_)>=0;
         std::string key=found?cube.id:device?snap_->devices[selected_].ref_id:"";
-        if(key.empty()){ImGui::TextWrapped("Select equipment or a cube, then drag the Move, Rotate or Scale handles. Ctrl snaps; Esc cancels. Z is up; positions are in metres.");ImGui::End();return;}
+        if(key.empty()){ImGui::TextWrapped("Select equipment or a scene object, then drag the Move, Rotate or Scale handles. Ctrl snaps; Esc cancels. Z is up; positions are in metres.");ImGui::End();return;}
         if(draft_key3d_!=key || draft_revision3d_!=project_->revision()) {
             transform_draft3d_=found?cube.transform:device_transform3d(selected_,device_size3d(selected_));cube_name_draft3d_=cube.name;if(mounted)rack_slot_draft_=rack_layout(*snap_)[selected_];draft_key3d_=key;draft_revision3d_=project_->revision();
         }
@@ -497,13 +555,34 @@ void PktRenderer::draw_scene3d_tools() {
         }
         if(ImGui::Button("Apply transform")){if(found){cube.transform=transform_draft3d_;project_->update_scene_cube(cube);}else store_device_transform3d(selected_,transform_draft3d_);}
         if(found) {
-            ImGui::SameLine();if(ImGui::Button("Delete cube")){project_->remove_scene_cube(cube.id);cube_selection_.clear();ImGui::End();return;}
+            ImGui::SameLine();if(ImGui::Button(cube.model.empty()?"Delete cube":"Delete model")){project_->remove_scene_cube(cube.id);cube_selection_.clear();ImGui::End();return;}
             ImGui::SameLine();if(ImGui::Button("Materials..."))ImGui::OpenPopup("Cube material");
             if(ImGui::BeginPopup("Cube material")) {
                 ImGui::InputText("Name",&cube_name_draft3d_);if(ImGui::Button("Rename")){cube.name=cube_name_draft3d_;project_->update_scene_cube(cube);}
+                if(cube.model.empty()) {
                 for(const char* texture:{"concrete","wood","metal"}){ImGui::SameLine();if(ImGui::Button(texture)){cube.texture=texture;project_->update_scene_cube(cube);}}
                 if(ImGui::Button("Import PNG...")){choose_png(EditorState::CubePNG,cube.id);ImGui::CloseCurrentPopup();}
+                }
                 ImGui::TextWrapped("Custom PNG images are bundled when saving as .ptre.");ImGui::EndPopup();
+            }
+        }
+        if(device) {
+            ImGui::SameLine();if(ImGui::Button("Custom model...")){editor_.model_device=selected_;choose_png(EditorState::DeviceModel,key);}
+            if(project_->physical_scene().device_models.count(key)){ImGui::SameLine();if(ImGui::Button("Reset model"))project_->clear_device_model(selected_);}
+        }
+        auto model=found?project_->scene_model(cube):device?project_->device_model(selected_):nullptr;
+        if(model) {
+            ImGui::SameLine();if(ImGui::Button("Part textures..."))ImGui::OpenPopup("Model parts");
+            if(ImGui::BeginPopup("Model parts")) {
+                ImGui::TextWrapped("Choose a part to change its texture. Original colors and UVs are preserved.");
+                ImGui::BeginChild("##modelparts",{420,230});
+                for(size_t i=0;i<model->parts.size();++i){ImGui::PushID(int(i));ImGui::TextWrapped("%s",model->parts[i].name.c_str());
+                    if(ImGui::Button("Import PNG...")){editor_.model_device=device?selected_:-1;editor_.model_part=i;choose_png(EditorState::ModelPNG,found?cube.id:"");ImGui::CloseCurrentPopup();}
+                    ImGui::SameLine();if(ImGui::Button("Original"))project_->set_model_texture(found?cube.id:"",device?selected_:-1,i,"");
+                    for(const char* texture:{"wood","metal","concrete"}){ImGui::SameLine();if(ImGui::Button(texture))project_->set_model_texture(found?cube.id:"",device?selected_:-1,i,texture);}
+                    ImGui::Separator();ImGui::PopID();
+                }
+                ImGui::EndChild();ImGui::EndPopup();
             }
         }
     }catch(const std::exception& e){editor_message(e.what(),true);}

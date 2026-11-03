@@ -66,8 +66,9 @@ Archives use ordinary ZIP32 with stored or raw-deflate entries and CRC-32.
 Both compression methods, ZIP comments and data descriptors are accepted.
 ZIP64, encryption, multi-disk archives, symlinks, duplicate or unsafe paths,
 overlapping entries and corrupt checksums are rejected. Contents are read in
-memory; paths are never extracted. Compressed and total expanded archive sizes
-are limited to 512 MiB, manifests to 1 MiB, and entry count to 10,000.
+memory; paths are never extracted. Project archives use the available system memory up to the ZIP32 format
+limits (32-bit sizes/offsets and fewer than 65,535 entries). Manifests remain
+limited to 1 MiB.
 Invalid opens leave the active project untouched.
 
 
@@ -100,3 +101,29 @@ archive-relative PNG path under `assets/textures/`. Floor PNG bytes use the same
 bundling and validation rules as cube textures. Missing referenced assets and
 duplicate floor locations reject the open transaction. Floor-only edits also
 require `.ptre`; `.netsim` cannot represent them.
+
+## Imported model assets
+
+A scene `<cube>` may include `model="assets/models/model-N.pmesh"`; it then
+represents a model instance instead of a cube. Its transform and location retain
+the same meaning. Optional `<part index="0" texture="assets/textures/custom-N.png"/>`
+children override individual model parts. `<device_model ref="device-reference"
+model="assets/models/model-N.pmesh">` records assign a custom body to equipment
+and accept the same part children. Omitting `model` on a device model record
+applies its overrides to the model embedded in the device's descriptor package.
+Models and their part indices are checked before replacing the active project.
+
+Each `.pmesh` is a self-contained ZIP with `mesh.json` and optional `image-N`
+entries containing original PNG/JPEG bytes. The JSON object has `version: 1` and
+`parts`; each part has `name`, `color` (RGBA), `double_sided`, optional `image`
+(member name), and `vertices`. Vertices are expanded triangles, each represented
+by eight numbers: XYZ position, XYZ normal, UV. Colored vertices append four
+RGBA values in the 0–1 range (12 numbers total); older eight-number records
+load with white vertex color. Vertex and part colors multiply when rendering. Geometry is centred, in metres,
+with Z up. Bounds are derived on load. No source filenames or filesystem paths
+are needed. There is no model-specific vertex or expanded-byte cap; storage
+uses available resources within the ZIP32 representation limits.
+
+Device descriptor packages already travel with network instances, including
+optional model files and their dependencies. Scene custom models and part
+texture overrides require `.ptre`; standalone `.netsim` saves reject them.

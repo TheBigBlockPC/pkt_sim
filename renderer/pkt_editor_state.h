@@ -20,8 +20,11 @@ struct EditorState {
     int drag_device=-1, source=-1, target=-1, source_port=-1,target_port=-1;
     bool cable_popup=false,properties=false;
     bool chooser_next=false,save_mode=false,show_all=false,chooser_done=false;
-    enum FilePurpose { Network, CubePNG, FloorPNG, LogicalBackground, PhysicalBackground } file_purpose=Network;
+    enum FilePurpose { Network, CubePNG, FloorPNG, LogicalBackground, PhysicalBackground, SceneModel, DeviceModel, ModelPNG } file_purpose=Network;
     std::string file_target;
+    int model_device=-1;
+    size_t model_part=0;
+    Transform3D model_spawn;
     bool unsaved_next=false;
     std::string directory,directory_input,filename,replace_path;
     std::map<int,std::vector<ProjectPort>> cached_ports;

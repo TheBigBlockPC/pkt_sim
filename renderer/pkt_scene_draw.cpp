@@ -1,8 +1,10 @@
 #include "pkt_scene_draw.h"
 #include <algorithm>
+#include <limits>
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
+#include <stdexcept>
 
 namespace pkt {
 namespace {
@@ -128,12 +130,16 @@ bool SceneDraw::init() {
     glUseProgram(program_);glUniform1i(glGetUniformLocation(program_,"uTexture"),0);
     glGenVertexArrays(1,&vao_);glGenBuffers(1,&vbo_);
     glBindVertexArray(vao_);glBindBuffer(GL_ARRAY_BUFFER,vbo_);
+    vertex_layout();
+    finish();return true;
+}
+void SceneDraw::vertex_layout() {
     const GLint sizes[]={4,3,4,2};
     const size_t offsets[]={offsetof(Vertex,position),offsetof(Vertex,normal),offsetof(Vertex,color),offsetof(Vertex,uv)};
     for(GLuint i=0;i<4;++i){glEnableVertexAttribArray(i);glVertexAttribPointer(i,sizes[i],GL_FLOAT,GL_FALSE,sizeof(Vertex),reinterpret_cast<void*>(offsets[i]));}
-    finish();return true;
 }
 void SceneDraw::shutdown() {
+    while(!meshes_.empty())delete_mesh(meshes_.begin()->first);
     if(vbo_)glDeleteBuffers(1,&vbo_);
     if(vao_)glDeleteVertexArrays(1,&vao_);
     if(program_)glDeleteProgram(program_);
@@ -189,6 +195,47 @@ void SceneDraw::line(Vertex a,Vertex b,const Mat4& mvp,const GLint* viewport) {
     triangles_.insert(triangles_.end(),{ap,am,bm,ap,bm,bp});
 }
 
+void SceneDraw::apply_state(bool clip_space) {
+    glUseProgram(program_);
+    const auto model_view=view_*model_,mvp=projection_*model_view;
+    auto mvp_float=floats(mvp),mv_float=floats(model_view);auto normals=normal_matrix(model_view);
+    glUniformMatrix4fv(mvp_location_,1,GL_FALSE,mvp_float.data());
+    glUniformMatrix4fv(model_view_location_,1,GL_FALSE,mv_float.data());
+    glUniformMatrix3fv(normal_location_,1,GL_FALSE,normals.data());
+    glUniform1i(clip_location_,clip_space);glUniform1i(lit_location_,lit_ && !clip_space);
+    glUniform1i(textured_location_,texture_!=0);
+    // Rotate the world light into eye space without the camera translation.
+    auto light=transformed(view_,{-.5f,-.7f,1.5f,0});
+    glUniform3f(light_location_,light[0],light[1],light[2]);
+    glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,texture_);
+}
+SceneDraw::MeshHandle SceneDraw::upload_mesh(const std::vector<Vertex>& vertices) {
+    if(vertices.empty())return 0;
+    const size_t batch=std::min(size_t(std::numeric_limits<GLsizei>::max()),size_t(std::numeric_limits<GLsizeiptr>::max())/sizeof(Vertex))/3*3;
+    MeshHandle handle=next_mesh_++;auto& batches=meshes_[handle];
+    try {
+        for(size_t at=0;at<vertices.size();) {
+            size_t count=std::min(batch,vertices.size()-at);batches.push_back({});auto& b=batches.back();b.count=GLsizei(count);
+            glGenVertexArrays(1,&b.vao);glGenBuffers(1,&b.vbo);
+            glBindVertexArray(b.vao);glBindBuffer(GL_ARRAY_BUFFER,b.vbo);
+            glBufferData(GL_ARRAY_BUFFER,GLsizeiptr(count*sizeof(Vertex)),vertices.data()+at,GL_STATIC_DRAW);vertex_layout();
+            if(!b.vao || !b.vbo || glGetError()!=GL_NO_ERROR)throw std::runtime_error("Cannot allocate GPU memory for imported mesh");
+            at+=count;
+        }
+    }catch(...){delete_mesh(handle);throw;}
+    return handle;
+}
+void SceneDraw::draw_mesh(MeshHandle mesh) {
+    auto it=meshes_.find(mesh);if(it==meshes_.end())return;
+    apply_state(false);
+    for(const auto& b:it->second){glBindVertexArray(b.vao);glDrawArrays(GL_TRIANGLES,0,b.count);}
+}
+void SceneDraw::delete_mesh(MeshHandle mesh) {
+    auto it=meshes_.find(mesh);if(it==meshes_.end())return;
+    for(const auto& b:it->second){if(b.vbo)glDeleteBuffers(1,&b.vbo);if(b.vao)glDeleteVertexArrays(1,&b.vao);}
+    meshes_.erase(it);
+}
+
 void SceneDraw::submit() {
     if(vertices_.empty())return;
     const auto model_view=view_*model_,mvp=projection_*model_view;
@@ -221,18 +268,13 @@ void SceneDraw::submit() {
     }
     }
     if(triangles_.empty())return;
-    glUseProgram(program_);glBindVertexArray(vao_);glBindBuffer(GL_ARRAY_BUFFER,vbo_);
-    auto mvp_float=floats(mvp),mv_float=floats(model_view);auto normals=normal_matrix(model_view);
-    glUniformMatrix4fv(mvp_location_,1,GL_FALSE,mvp_float.data());
-    glUniformMatrix4fv(model_view_location_,1,GL_FALSE,mv_float.data());
-    glUniformMatrix3fv(normal_location_,1,GL_FALSE,normals.data());
-    glUniform1i(clip_location_,clip_space);glUniform1i(lit_location_,lit_ && !clip_space);
-    glUniform1i(textured_location_,texture_!=0);
-    // Rotate the world light into eye space without the camera translation.
-    auto light=transformed(view_,{-.5f,-.7f,1.5f,0});
-    glUniform3f(light_location_,light[0],light[1],light[2]);
-    glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,texture_);
-    glBufferData(GL_ARRAY_BUFFER,GLsizeiptr(triangles_.size()*sizeof(Vertex)),triangles_.data(),GL_STREAM_DRAW);
-    glDrawArrays(GL_TRIANGLES,0,GLsizei(triangles_.size()));
+    apply_state(clip_space);glBindVertexArray(vao_);glBindBuffer(GL_ARRAY_BUFFER,vbo_);
+    // Batch only at the GL API's integer boundaries; do not truncate large meshes.
+    const size_t batch=std::min(size_t(std::numeric_limits<GLsizei>::max()),size_t(std::numeric_limits<GLsizeiptr>::max())/sizeof(Vertex))/3*3;
+    for(size_t at=0;at<triangles_.size();) {
+        size_t count=std::min(batch,triangles_.size()-at);
+        glBufferData(GL_ARRAY_BUFFER,GLsizeiptr(count*sizeof(Vertex)),triangles_.data()+at,GL_STREAM_DRAW);
+        glDrawArrays(GL_TRIANGLES,0,GLsizei(count));at+=count;
+    }
 }
 }

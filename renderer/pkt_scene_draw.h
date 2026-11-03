@@ -1,8 +1,10 @@
 // CPU mesh construction and explicit transforms; GPU rendering is exclusively
-// OpenGL 3.3 Core (VAO, streaming VBO, GLSL 330). No compatibility API is used.
+// OpenGL 3.3 Core (VAO, static/streaming VBOs, GLSL 330). No compatibility API is used.
 #pragma once
 #include "pkt_gl.h"
 #include <array>
+#include <cstdint>
+#include <map>
 #include <vector>
 
 namespace pkt {
@@ -44,13 +46,23 @@ public:
     void mesh(Primitive primitive);
     void vertex(double x,double y,double z=0);
     void submit();
-private:
+    // Packed GPU format, also used for immutable imported meshes.
     struct Vertex {
         std::array<float,4> position{0,0,0,1};
         std::array<float,3> normal{0,0,1};
         std::array<float,4> color{1,1,1,1};
         std::array<float,2> uv{0,0};
     };
+    using MeshHandle=uint64_t;
+    MeshHandle upload_mesh(const std::vector<Vertex>& vertices);
+    void draw_mesh(MeshHandle mesh);
+    void delete_mesh(MeshHandle mesh);
+private:
+    struct MeshBatch {GLuint vao=0,vbo=0;GLsizei count=0;};
+    std::map<MeshHandle,std::vector<MeshBatch>> meshes_;
+    MeshHandle next_mesh_=1;
+    void vertex_layout();
+    void apply_state(bool clip_space);
     void line(Vertex a,Vertex b,const Mat4& mvp,const GLint* viewport);
     GLuint program_=0,vao_=0,vbo_=0,texture_=0;
     GLint mvp_location_=-1,model_view_location_=-1,normal_location_=-1;

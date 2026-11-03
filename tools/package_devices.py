@@ -7,6 +7,7 @@ import math
 import os
 from pathlib import Path, PurePosixPath
 import re
+import struct
 import tempfile
 import zipfile
 
@@ -73,7 +74,7 @@ def read_descriptor(directory):
             continue
         require(path.is_file(), f"not a regular file: {path}")
         require(path.stat().st_size <= 16 * 1024 * 1024, f"source file exceeds 16 MiB: {name}")
-        require(path.suffix in (".json", ".lua", ".svg", ".webp", ".png", ".md"),
+        require(path.suffix in (".json", ".lua", ".svg", ".webp", ".png", ".md", ".glb", ".obj", ".ply", ".mtl", ".jpg", ".jpeg"),
                 f"unsupported source file: {name}")
         files[name] = path.read_bytes()
         if path.suffix in (".json", ".lua"):
@@ -149,6 +150,69 @@ def read_descriptor(directory):
     rack_units = physical.get("rack_units")
     require(type(rack_units) is int and 0 <= rack_units <= 42, "physical.rack_units must be an integer from 0 to 42")
     require((physical["mount"] == "rack") == (rack_units > 0), "rack mount and rack_units disagree")
+    if "model" in physical:
+        model = reference(physical["model"])
+        require(PurePosixPath(model).suffix in (".glb", ".obj", ".ply"), "physical.model must reference GLB, OBJ or PLY")
+        def dependency(source, relative):
+            safe_path(relative)
+            require("%" not in relative, "encoded model paths are unsupported")
+            return reference((PurePosixPath(source).parent / relative).as_posix())
+
+        if model.endswith(".obj"):
+            try:
+                for line in files[model].decode("utf-8").splitlines():
+                    fields = line.split("#", 1)[0].split()
+                    if fields and fields[0] == "mtllib":
+                        for library in fields[1:]:
+                            member = dependency(model, library)
+                            for entry in files[member].decode("utf-8").splitlines():
+                                tokens = entry.split("#", 1)[0].split(None, 1)
+                                if tokens and tokens[0] == "map_Kd" and len(tokens) == 2:
+                                    require(not tokens[1].startswith("-"), "MTL map options are unsupported")
+                                    dependency(member, tokens[1].strip())
+            except UnicodeError as error:
+                raise DescriptorError("OBJ/MTL must be UTF-8 text") from error
+        elif model.endswith(".ply"):
+            data = files[model]
+            header = []
+            offset = 0
+            while offset < len(data):
+                end = data.find(b"\n", offset)
+                require(end >= 0 and end < 1024 * 1024, "truncated or oversized PLY header")
+                line = data[offset:end]
+                offset = end + 1
+                header.append(line.rstrip(b"\r"))
+                if header[-1] == b"end_header":
+                    break
+            require(header and header[0] == b"ply" and header[-1] == b"end_header", "invalid PLY header")
+            require(len(header) > 1 and header[1] in (b"format ascii 1.0", b"format binary_little_endian 1.0",
+                                                    b"format binary_big_endian 1.0"), "invalid PLY format")
+            for line in header:
+                tokens = line.split(None, 2)
+                if tokens[:2] == [b"comment", b"TextureFile"]:
+                    require(len(tokens) == 3, "missing PLY texture filename")
+                    try:
+                        dependency(model, tokens[2].decode("utf-8").strip())
+                    except UnicodeError as error:
+                        raise DescriptorError("PLY texture paths must be UTF-8") from error
+        else:
+            data = files[model]
+            require(len(data) >= 20, "truncated GLB")
+            magic, version, length, json_length, json_type = struct.unpack_from("<5I", data)
+            require(magic == 0x46546C67 and version == 2 and length == len(data)
+                    and json_type == 0x4E4F534A and json_length <= len(data) - 20,
+                    "invalid GLB header or JSON chunk")
+            try:
+                gltf = json.loads(data[20:20 + json_length].decode("utf-8"), object_pairs_hook=unique_keys)
+                object_value(gltf, "GLB JSON")
+                json_value(gltf)
+                require(isinstance(gltf.get("images", []), list), "GLB images must be an array")
+                for image in gltf.get("images", []):
+                    object_value(image, "GLB image")
+                    if "uri" in image:
+                        dependency(model, image["uri"])
+            except (UnicodeError, json.JSONDecodeError) as error:
+                raise DescriptorError(f"invalid GLB JSON: {error}") from error
     panels = object_value(physical.get("panels"), "physical.panels")
     require("front" in panels and "rear" in panels, "front and rear panels are required")
     for panel, asset in panels.items():

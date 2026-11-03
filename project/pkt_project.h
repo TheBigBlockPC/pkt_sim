@@ -73,6 +73,15 @@ public:
     void remove_scene_cube(const std::string& id);
     Transform3D constrain_device_transform(int device, const Transform3D& transform) const;
     void transform_device(int device, const Transform3D& transform);
+    std::string import_scene_model(const std::string& location,const Transform3D& transform,const std::string& path);
+    void import_device_model(int device,const std::string& path);
+    void clear_device_model(int device);
+    // Empty target addresses the device index; other targets are scene object IDs.
+    void import_model_texture(const std::string& target,int device,size_t part,const std::string& png_path);
+    void set_model_texture(const std::string& target,int device,size_t part,const std::string& texture);
+    std::shared_ptr<const Model3D> scene_model(const ModelBinding& binding) const;
+    std::shared_ptr<const Model3D> device_model(int device) const;
+    ModelBinding device_model_binding(int device) const;
     void import_scene_texture(const std::string& cube, const std::string& png_path);
     std::string floor_texture(const std::string& location) const;
     void set_floor_texture(const std::string& location,const std::string& texture);
@@ -92,6 +101,7 @@ private:
     struct History { Snapshot snapshot; PhysicalScene scene; bool simulation=true, assets=false; };
     std::vector<History> undo_, redo_;
     std::string next_scene_texture_key() const;
+    std::string next_scene_model_key() const;
     void checkpoint(bool simulation=true,bool assets=false);
     void changed(bool simulation=true,bool assets=false);
     int insert_device(Device device,double x,double y,const std::string& cluster,int container);

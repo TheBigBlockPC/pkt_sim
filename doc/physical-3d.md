@@ -179,3 +179,94 @@ and Undo/Redo refresh images immediately and preserve running simulation traffic
 cube materials and floor textures, including folder navigation, filtering,
 cancellation, malformed files, independent nested locations, image-cache refresh,
 Undo/Redo, tiling and native saves after deleting the source PNG.
+
+## Imported 3D models
+
+**Import model...** in the physical scene panel opens the file explorer for
+`.glb`, `.obj` and `.ply` files and places the model on the ground near the view centre.
+Imported models appear in **Scene objects** and support selection, dragging,
+Move/Rotate/Scale gizmos, numeric transforms, renaming, deletion and Undo/Redo.
+Picking uses the model's bounding box. Files use metres and Y up; import converts
+them to Z up and centres the mesh. Use Scale to adjust OBJ/PLY files authored in other
+units. Models belong to the current physical location.
+
+Select equipment and use **Custom model...** to replace its procedural body.
+The imported body fits the equipment's dimensions; socket positions, cables and
+rack placement still follow the hardware definition. **Reset model** restores
+the device package's model, or the procedural body when no packaged model exists.
+Device authors can supply `physical.model` in `hardware.json`, pointing to an
+included GLB, OBJ or PLY; see [device descriptors](design/devie_descriptors.md).
+
+**Part textures...** lists separate OBJ object/group/material sections or GLB
+mesh primitives. Import a PNG for one part, choose a built-in material, or select
+**Original** to restore that part's imported material. Original base colors and
+UV coordinates are retained. Per-instance changes also work on packaged models.
+
+Save as `.ptre`: geometry, imported images, and part overrides are embedded.
+Reopening needs neither the original model/material/texture files nor the device
+catalog. Model edits preserve simulation playback and support Undo/Redo.
+
+PLY 1.0 supports ASCII and both binary byte orders, scalar type aliases,
+arbitrary property ordering, polygon faces (including concave polygons), vertex
+normals, RGB/RGBA vertex and face colors, and vertex UV pairs (`u/v`, `s/t` or
+`texture_u/texture_v`). Face colors take precedence over vertex colors. Integer
+colors are normalized; floating colors use 0–1. Face `texcoord` lists and
+`comment TextureFile filename` images are supported; `texnumber` selects a
+texture when there are multiple declarations. Each texture becomes a separate
+part. PLY colors and textures survive project saves. Unknown properties and
+elements are skipped. Point-cloud-only PLY files are rejected; supply a polygon
+mesh. PLY is interpreted as Y up, like OBJ.
+
+Supported input is static triangle geometry. OBJ supports positive/negative
+indices, normals, UVs, planar polygons (including concave polygons), groups,
+`usemtl`, and MTL `Kd`/`map_Kd` with PNG/JPEG images. Map options and quoted
+`mtllib` filenames are unsupported. GLB 2 supports the default scene, nested
+matrix/TRS transforms, indexed or unindexed triangles/strips/fans, interleaved
+attributes, normals, UV0, embedded or local PNG/JPEG base-color images, base-color
+factors and double-sided materials. GLB uses one embedded binary buffer. PBR
+metallic/roughness/normal effects, sampler settings and transparency ordering are
+not reproduced by the scene's simple lighting. Animation, skins, morph targets,
+sparse accessors and required extensions (including Draco compression) produce
+an import error. Export a static, uncompressed mesh for these files.
+
+Model imports have no fixed vertex, triangle, polygon, part-count or total
+model-data byte caps. GLB, OBJ, PLY and saved model assets use the memory and
+address space available on the system. Large source arrays and rendered meshes
+are accepted; accessor checks validate actual buffer ranges and report their
+byte layout when data is malformed. Rendering splits draws at OpenGL's integer
+boundaries. Project/model archives retain the ZIP32 format's size and offset
+representation limits; allocation failures and I/O failures are reported.
+
+Images use the existing 32 MiB / 8192-pixel / 16-megapixel limits. Dependencies
+must stay under the model directory; absolute paths, parent traversal,
+network/data URIs and percent-encoded paths are rejected.
+Malformed imports leave the project unchanged.
+
+`model_import` covers OBJ and GLB geometry/materials, transformed GLB nodes,
+invalid indices/dependencies, missing project assets, Undo/Redo, portable project
+saves, and packaged device models. `model_import_ui` exercises the real import and
+part texture dialogs, model selection, custom device bodies and portable rendering.
+
+`ply_import` covers ASCII/binary byte orders, property ordering, triangulation,
+colors, normals, UVs, texture dependencies, malformed input and portable device/scene
+models. `ply_import_ui` imports PLY through the real file picker and exercises
+selection, part textures, custom device bodies and reopening without source files.
+
+`glb_accessors` checks large source arrays with small rendered meshes, resource
+combined view/accessor offsets, interleaving without trailing
+padding, normalized attributes, and malformed or overflowing byte ranges.
+
+`model_capacity` imports GLB, OBJ and PLY meshes above the former one-million-vertex
+cap, checks source/model data above the former 64 MiB cap, and verifies portable
+saves and more than 4,096 model parts with per-part textures.
+
+Imported geometry is converted to GPU vertex buffers once and shared by instances
+of the same immutable model. Camera motion, object transforms, part texture edits,
+background reloads and Undo/Redo reuse those buffers. Original images and material
+textures are resolved outside the per-frame vertex path. Expired models and
+renderer shutdown release their GPU buffers; recreating the graphics context
+uploads fresh resources.
+
+`model_gpu` checks shared GPU buffers, the absence of repeated geometry uploads,
+visible material changes, background texture reloads, view switching, Undo/Redo,
+resource cleanup and context recreation.

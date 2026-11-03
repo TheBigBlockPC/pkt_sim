@@ -1,6 +1,7 @@
 #pragma once
 #include "pkt_reader.h"
 #include "pkt_zip.h"
+#include "pkt_model3d.h"
 #include "../third_party/json.hpp"
 #include <array>
 #include <memory>
@@ -15,6 +16,7 @@ struct DeviceDescriptor {
     std::string id, version, manufacturer, model, kind, description, icon;
     std::array<double,3> size{}; // width, depth, height in metres (Z up)
     int rack_units=0;
+    std::shared_ptr<const Model3D> model3d;
     ProjectFiles files;
     std::vector<uint8_t> package;
     DescriptorJson identity, hardware, layout;

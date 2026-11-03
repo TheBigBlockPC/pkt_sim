@@ -27,7 +27,15 @@ const char* material_label(const std::string& material) {
 }
 Texture PktRenderer::material_texture3d(const std::string& name) {
     if(name=="concrete" || name=="wood" || name=="metal")return textures_.file(asset_dir_+"/textures/"+name+".png");
-    if(project_){auto it=project_->physical_scene().textures.find(name);if(it!=project_->physical_scene().textures.end())return textures_.load("scene:"+name+":"+std::to_string(std::hash<std::string>{}(it->second)),{it->second.begin(),it->second.end()});}
+    if(project_){
+        if(material_revision_!=project_->revision()){material_gpu_.clear();material_revision_=project_->revision();}
+        auto cached=material_gpu_.find(name);if(cached!=material_gpu_.end())return cached->second;
+        auto it=project_->physical_scene().textures.find(name);
+        if(it!=project_->physical_scene().textures.end()){
+            auto texture=textures_.load("scene:"+name+":"+std::to_string(std::hash<std::string>{}(it->second)),{it->second.begin(),it->second.end()});
+            material_gpu_[name]=texture;return texture;
+        }
+    }
     return {};
 }
 std::array<double,4> PktRenderer::floor_bounds3d() const {

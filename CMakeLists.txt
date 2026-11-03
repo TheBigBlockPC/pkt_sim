@@ -103,7 +103,7 @@ add_executable(pkt_sim_test app/pkt_sim_test.cpp)
 target_link_libraries(pkt_sim_test PRIVATE pkt_sim pkt_reader)
 
 # --------------------------------------------------------- native projects
-add_library(pkt_project STATIC project/pkt_project.cpp project/pkt_project_format.cpp project/pkt_configuration.cpp project/pkt_ptre.cpp project/pkt_zip.cpp project/pkt_scene_data.cpp project/pkt_rack.cpp project/pkt_device_descriptor.cpp project/pkt_examples.cpp)
+add_library(pkt_project STATIC project/pkt_project.cpp project/pkt_project_format.cpp project/pkt_configuration.cpp project/pkt_ptre.cpp project/pkt_zip.cpp project/pkt_scene_data.cpp project/pkt_model3d.cpp project/pkt_rack.cpp project/pkt_device_descriptor.cpp project/pkt_examples.cpp)
 set_target_properties(pkt_project PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(pkt_project PUBLIC project)
 target_link_libraries(pkt_project PUBLIC pkt_reader pkt_sim PRIVATE tinyxml2 ZLIB::ZLIB pkt_lua)

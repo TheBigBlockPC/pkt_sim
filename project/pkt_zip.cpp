@@ -1,14 +1,16 @@
 #include "pkt_zip.h"
 #include <zlib.h>
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <set>
+#include <limits>
 #include <stdexcept>
 #include <vector>
 
 namespace pkt {
 namespace {
-constexpr size_t limit=512ull*1024*1024;
+constexpr size_t zip32_max=0xfffffffeu;
 void require(bool ok,const char* why){if(!ok)throw std::runtime_error(std::string("Invalid PTRE ZIP: ")+why);}
 uint32_t get(const std::string& s,size_t p,size_t n) {
     require(p<=s.size() && n<=s.size()-p,"truncated record");
@@ -26,12 +28,21 @@ void path_ok(const std::string& name) {
 }
 std::string deflate_raw(const std::string& input) {
     z_stream z{};require(deflateInit2(&z,Z_DEFAULT_COMPRESSION,Z_DEFLATED,-MAX_WBITS,8,Z_DEFAULT_STRATEGY)==Z_OK,"cannot initialize compressor");
-    std::string out;
-    try{out.resize(deflateBound(&z,input.size()));}catch(...){deflateEnd(&z);throw;}
-    z.next_in=reinterpret_cast<Bytef*>(const_cast<char*>(input.data()));z.avail_in=uInt(input.size());
-    z.next_out=reinterpret_cast<Bytef*>(out.data());z.avail_out=uInt(out.size());
-    int rc=deflate(&z,Z_FINISH);size_t n=z.total_out;deflateEnd(&z);
-    require(rc==Z_STREAM_END,"compression failed");out.resize(n);return out;
+    std::string out;std::array<unsigned char,65536> chunk{};size_t input_at=0;
+    try {
+        int rc=Z_OK;
+        do {
+            if(z.avail_in==0 && input_at<input.size()) {
+                auto count=std::min(input.size()-input_at,size_t(std::numeric_limits<uInt>::max()));
+                z.next_in=reinterpret_cast<Bytef*>(const_cast<char*>(input.data()+input_at));z.avail_in=uInt(count);input_at+=count;
+            }
+            z.next_out=chunk.data();z.avail_out=uInt(chunk.size());
+            rc=deflate(&z,input_at==input.size()?Z_FINISH:Z_NO_FLUSH);
+            require(rc==Z_OK || rc==Z_STREAM_END,"compression failed");
+            out.append(reinterpret_cast<const char*>(chunk.data()),chunk.size()-z.avail_out);
+        }while(rc!=Z_STREAM_END);
+    }catch(...){deflateEnd(&z);throw;}
+    deflateEnd(&z);return out;
 }
 std::string inflate_raw(const std::string& bytes,size_t offset,size_t packed,size_t size) {
     std::string out(size+1,'\0');z_stream z{};
@@ -43,8 +54,8 @@ std::string inflate_raw(const std::string& bytes,size_t offset,size_t packed,siz
 }
 }
 ProjectFiles decode_zip(const std::string& bytes,size_t max_bytes) {
-    const size_t limit=std::min<size_t>(max_bytes,512ull*1024*1024ull);
-    require(bytes.size()>=22 && bytes.size()<=limit,"file size limit or missing end record");
+    const size_t limit=max_bytes;
+    require(bytes.size()>=22 && bytes.size()<=limit && bytes.size()<=zip32_max,"file size limit or missing end record");
     size_t end=bytes.size()-22;
     for(;;) {
         if(get(bytes,end,4)==0x06054b50 && end+22+get(bytes,end+20,2)==bytes.size())break;
@@ -52,7 +63,7 @@ ProjectFiles decode_zip(const std::string& bytes,size_t max_bytes) {
     }
     require(get(bytes,end+4,2)==0 && get(bytes,end+6,2)==0,"multi-disk archives are unsupported");
     size_t count=get(bytes,end+10,2),central=get(bytes,end+16,4),central_size=get(bytes,end+12,4);
-    require(count<=10000 && count==get(bytes,end+8,2),"entry count limit or ZIP64");
+    require(count<65535 && count==get(bytes,end+8,2),"entry count limit or ZIP64");
     require(central<=end && central_size==end-central,"invalid central directory or ZIP64");
     ProjectFiles result;size_t pos=central,total=0;std::set<std::string> paths;
     std::vector<std::pair<size_t,size_t>> spans;
@@ -68,6 +79,7 @@ ProjectFiles decode_zip(const std::string& bytes,size_t max_bytes) {
         require(paths.insert(key).second,"duplicate entry path");
         unsigned type=(get(bytes,pos+38,4)>>16)&0170000;
         require(type==0 || type==0100000 || (type==0040000 && name.back()=='/'),"symlink or special entry");
+        require(size<=zip32_max && packed<=zip32_max && local<=zip32_max,"ZIP64 entries are unsupported");
         require(size<=limit-total && packed<=limit,"expanded size limit");total+=size;
         require(local<=central && central-local>=30 && get(bytes,local,4)==0x04034b50,"invalid local header");
         require(get(bytes,local+6,2)==flags && get(bytes,local+8,2)==method,"local/central method mismatch");
@@ -89,16 +101,19 @@ ProjectFiles decode_zip(const std::string& bytes,size_t max_bytes) {
     for(size_t i=1;i<spans.size();++i)require(spans[i].first>=spans[i-1].second,"overlapping entries");
     return result;
 }
-std::string encode_zip(const ProjectFiles& files) {
-    require(files.size()<=10000,"entry count limit");
+std::string encode_zip(const ProjectFiles& files,size_t max_bytes) {
+    require(files.size()<65535,"ZIP32 entry count exceeds its 16-bit field");
+    const size_t limit=max_bytes;
     std::string bytes,central;size_t total=0;std::set<std::string> paths;
     for(const auto& file:files) {
         const auto& name=file.first;const auto& data=file.second;path_ok(name);
         require(paths.insert(name.back()=='/'?name.substr(0,name.size()-1):name).second,"duplicate entry path");
+        require(data.size()<=zip32_max,"entry needs ZIP64 size fields");
         require(data.size()<=limit-total,"expanded size limit");total+=data.size();
         require(name.back()!='/' || data.empty(),"nonempty directory");
         auto packed=deflate_raw(data);unsigned method=8;
         if(packed.size()>=data.size()){packed=data;method=0;}
+        require(packed.size()<=zip32_max && bytes.size()<=zip32_max-packed.size() && name.size()+30<=zip32_max-packed.size()-bytes.size(),"archive needs ZIP64 offsets");
         require(bytes.size()+packed.size()+name.size()+30<=limit,"file size limit");
         uint32_t offset=uint32_t(bytes.size()),crc=crc32(0,reinterpret_cast<const Bytef*>(data.data()),uInt(data.size()));
         put(bytes,0x04034b50,4);put(bytes,20,2);put(bytes,0x800,2);put(bytes,method,2);
@@ -109,6 +124,7 @@ std::string encode_zip(const ProjectFiles& files) {
         put(central,uint32_t(name.size()),2);put(central,0,2);put(central,0,2);put(central,0,2);put(central,0,2);
         put(central,name.back()=='/'?16:0,4);put(central,offset,4);central+=name;
     }
+    require(central.size()<=zip32_max && bytes.size()<=zip32_max-central.size() && 22<=zip32_max-central.size()-bytes.size(),"archive needs ZIP64 offsets");
     require(bytes.size()+central.size()+22<=limit,"file size limit");
     uint32_t offset=uint32_t(bytes.size());bytes+=central;
     put(bytes,0x06054b50,4);put(bytes,0,2);put(bytes,0,2);put(bytes,uint32_t(files.size()),2);put(bytes,uint32_t(files.size()),2);

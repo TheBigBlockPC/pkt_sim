@@ -187,6 +187,15 @@ private:
     void draw_scene3d();
     void draw_scene3d_tools();
     void draw_floor_selector3d();
+    void draw_model3d(std::shared_ptr<const Model3D> model,const ModelBinding& binding,Vec3 size);
+    struct ModelPartGPU {SceneDraw::MeshHandle mesh=0;Texture texture;bool texture_ready=false;};
+    struct ModelGPU {std::weak_ptr<const Model3D> owner;std::vector<ModelPartGPU> parts;};
+    std::map<const Model3D*,ModelGPU> model_gpu_;
+    void clear_model_gpu();
+    void prune_model_gpu();
+    void invalidate_model_textures();
+    std::map<std::string,Texture> material_gpu_;
+    uint64_t material_revision_=~uint64_t(0);
     Texture material_texture3d(const std::string& name);
     void draw_floor3d(double extent);
     Texture floor_texture3d_;

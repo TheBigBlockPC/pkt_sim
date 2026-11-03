@@ -164,7 +164,7 @@ bool PktRenderer::init(const std::string& title, int width, int height) {
 void PktRenderer::shutdown() {
     if (!win_) return;
     glfwMakeContextCurrent(win_);
-    textures_.clear();
+    clear_model_gpu();textures_.clear();
     scene_draw_.shutdown();
     imgui_gl::shutdown();
     ImGui_ImplGlfw_Shutdown();
@@ -182,7 +182,7 @@ void PktRenderer::swap() {
 void PktRenderer::set_scene(const SimNetwork& net, const Snapshot& snap, const std::string& source,bool reload_assets) {
     cluster_=0;selected_=hover_=-1;log_sel_=-1;
     if(reload_assets){
-    textures_.clear();asset_diagnostics_.clear();
+    invalidate_model_textures();textures_.clear();asset_diagnostics_.clear();
     for(const char* icon:{"host","switch","router","ap","other","cloud","power","city","building","room","rack"})
         textures_.file(asset_dir_+"/icons/"+icon+".png");
     }
@@ -493,6 +493,7 @@ void PktRenderer::frame(Simulator& sim, double elapsed_seconds) {
     sync_project(sim);
     if (should_close()) return;
 
+    prune_model_gpu();
     display_sim_=&sim;
     double now=glfwGetTime(),dt=std::clamp(now-last_frame_,0.0,0.25);last_frame_=now;
     advance(sim,elapsed_seconds>=0?elapsed_seconds:dt);
@@ -575,6 +576,11 @@ void PktRenderer::draw_top_bar(Simulator& sim) {
     }
     ImGui::SameLine(0, 12);
     if (ImGui::Button(physical_ ? "Physical" : "Logical")) set_physical_view(!physical_);
+    char fps[48];std::snprintf(fps,sizeof(fps),"%.1f FPS",io.Framerate);
+    const float fps_x=ImGui::GetWindowWidth()-ImGui::GetStyle().WindowPadding.x-ImGui::CalcTextSize(fps).x;
+    // Reserve the right edge so long simulation statistics cannot hide the FPS.
+    auto bar=ImGui::GetWindowPos();
+    ImGui::PushClipRect(bar,{bar.x+fps_x-ImGui::GetStyle().ItemSpacing.x,bar.y+ImGui::GetWindowHeight()},true);
     ImGui::SameLine(0, 12);
     ImGui::TextColored(ImVec4(0.6f, 0.85f, 0.6f, 1), "t=%lld µs  pkts=%llu  ev=%zu  active=%zu",
                        (long long)sim.now(), (unsigned long long)sim.packet_count(),
@@ -586,10 +592,13 @@ void PktRenderer::draw_top_bar(Simulator& sim) {
     // keep the hint on the bar only when it still fits (narrow windows)
     const char* help = "F=fit  P=physical  drag=pan  wheel=zoom";
     float help_w = ImGui::CalcTextSize(help).x;
-    if (io.DisplaySize.x - ImGui::GetCursorPosX() > help_w + 8) {
+    if (fps_x - ImGui::GetCursorPosX() > help_w + 20) {
         ImGui::SameLine(0, 12);
         ImGui::TextDisabled("%s", help);
     }
+    ImGui::PopClipRect();
+    ImGui::SameLine(fps_x);ImGui::TextUnformatted(fps);
+    ImGui::SetItemTooltip("Frame time: %.2f ms",io.Framerate>0?1000.f/io.Framerate:0.f);
     ImGui::End();
 }
 

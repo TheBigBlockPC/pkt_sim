@@ -1,4 +1,5 @@
 #pragma once
+#include "pkt_model3d.h"
 #include <array>
 #include <map>
 #include <string>
@@ -10,7 +11,11 @@ namespace pkt {
 struct Transform3D {
     std::array<double,3> position{0,0,0}, rotation{0,0,0}, scale{1,1,1};
 };
-struct SceneCube {
+struct ModelBinding {
+    std::string model; // archive key
+    std::map<size_t,std::string> textures; // per-part overrides
+};
+struct SceneCube : ModelBinding {
     std::string id, location, name="Cube", texture="concrete";
     Transform3D transform;
 };
@@ -19,6 +24,8 @@ struct PhysicalScene {
     std::map<std::string,std::string> floors; // location UUID -> material (default: physical)
     std::map<std::string,Transform3D> devices; // saved device reference ID
     std::map<std::string,std::string> textures; // archive path -> PNG bytes
+    std::map<std::string,std::shared_ptr<const Model3D>> models;
+    std::map<std::string,ModelBinding> device_models; // saved device reference ID
 };
 void validate_transform(const Transform3D& transform);
 std::string encode_physical_scene(const PhysicalScene& scene);

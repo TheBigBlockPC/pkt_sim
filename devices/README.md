@@ -43,3 +43,7 @@ the inspection terminal reads current administrative state. Package bytes and
 state travel with native project saves. See the
 [format and runtime contract](../doc/design/devie_descriptors.md) for file fields,
 validation rules, callback signatures and the implemented Lua sandbox.
+
+Optional `hardware.json` field `physical.model` supplies a packaged GLB, OBJ or PLY
+body for the 3D view. Include material libraries and PNG/JPEG dependencies in
+the source directory. See [optional 3D bodies](../doc/design/devie_descriptors.md#optional-3d-body).

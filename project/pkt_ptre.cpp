@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cctype>
 #include <stdexcept>
+#include <limits>
 
 namespace pkt {
 namespace {
@@ -84,7 +85,7 @@ bool asset(const std::string& path){return path.rfind("assets/",0)==0 && path.ba
 std::string normalized(std::string path){std::replace(path.begin(),path.end(),'\\','/');return path;}
 }
 Document decode_ptre(const std::string& bytes,std::string* name,ProjectFiles* retained) {
-    auto files=decode_zip(bytes);metadata(files);
+    auto files=decode_zip(bytes,std::numeric_limits<size_t>::max());metadata(files);
     auto network=files.find("network.netsim");require(network!=files.end(),"missing network.netsim");
     std::string title;auto document=decode_project(network->second,&title);
     for(auto& s:document.snapshots) {
@@ -144,6 +145,6 @@ std::string encode_ptre(const Document& document,const std::string& name,const P
     files["manifest.json"]=manifest(std::move(fields),name);
     require(files.at("manifest.json").size()<=1024*1024,"manifest exceeds 1 MiB");
     files["network.netsim"]=encode_project(portable,name);
-    return encode_zip(files);
+    return encode_zip(files,std::numeric_limits<size_t>::max());
 }
 }

@@ -257,3 +257,21 @@ undo/redo and portable saves. `device_ui` drives actual catalog placement,
 package-defined extra controls, port clicks, terminal input, SVG images and
 front/rear 3D cable anchors under Xvfb. The existing editor and simulation
 regressions run alongside these tests.
+
+## Optional 3D body
+
+`hardware.json` may include `physical.model`, a relative path to a `.glb`,
+`.obj` or `.ply` included in the package, for example `"model": "assets/body.glb"`.
+The packager accepts GLB, OBJ, PLY, MTL, JPG and JPEG members in addition to existing
+asset types. Keep OBJ material libraries and PNG/JPEG textures beside or below
+the model file and use relative references. The runtime imports the model from
+archive bytes, without extraction or filesystem/network access. Invalid models
+or missing dependencies reject that descriptor with a catalog diagnostic.
+Existing descriptors continue using procedural bodies.
+
+The body fits `physical.dimensions_mm` in the 3D view. Existing port panel
+coordinates, rack units and mount rules remain authoritative. Model files use
+metres and Y up; import converts to Z up. Parts retain their names and base-color
+textures and can receive per-instance texture overrides in the scene editor.
+Packages remain embedded in saved instances, so model rendering is independent
+of the installed catalog. See [supported model features](../physical-3d.md#imported-3d-models).
