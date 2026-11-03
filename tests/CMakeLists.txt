@@ -63,10 +63,19 @@ if((XVFB_RUN AND NOT CMAKE_CROSSCOMPILING) OR WIN32)
         list(APPEND renderer_fixture "${source_root}/samples/smart-home.pkt")
     endif()
     pkt_add_ui_regression(renderer_regression ${renderer_fixture})
+    pkt_add_ui_regression(gl_core_regression)
+    if(UNIX AND NOT APPLE)
+        # Mesa must exercise the actual 3.3/GLSL 330 baseline, even when the
+        # host supports a newer core context. Other vendors ignore these vars.
+        set_tests_properties(gl_core_regression PROPERTIES
+            ENVIRONMENT "MESA_GL_VERSION_OVERRIDE=3.3FC;MESA_GLSL_VERSION_OVERRIDE=330")
+    endif()
 else()
     # Retain the executable for manual runs on Unix desktops without Xvfb.
     add_executable(pkt_renderer_regression cpp_renderer_regression.cpp)
     target_link_libraries(pkt_renderer_regression PRIVATE pkt_renderer)
+    add_executable(pkt_gl_core_regression cpp_gl_core_regression.cpp)
+    target_link_libraries(pkt_gl_core_regression PRIVATE pkt_renderer)
 endif()
 
 if(XVFB_RUN AND NOT CMAKE_CROSSCOMPILING)

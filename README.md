@@ -1,7 +1,7 @@
 # Packet Atlas
 
 Open Packet Tracer networks, edit native projects, and simulate traffic with a
-C++17 desktop app built on GLFW, OpenGL and Dear ImGui. The repository also keeps
+C++17 desktop app built on GLFW, OpenGL 3.3 Core and Dear ImGui. The repository also keeps
 the original Python/Pygame viewer and reader as a reference implementation.
 Packet Tracer itself is not required.
 

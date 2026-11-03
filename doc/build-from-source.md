@@ -34,7 +34,7 @@ used by the commands below. CTest and CPack come with CMake.
 Package managers install these libraries' transitive dependencies, including
 window-system headers, compiler runtimes, and DLLs. Use the package commands
 below rather than mixing individual DLLs or libraries from different toolchains.
-An OpenGL 3.2 capable graphics driver and a graphical session are needed to run
+An OpenGL 3.3 Core capable graphics driver and a graphical session are needed to run
 the app; Xvfb with Mesa software rendering supports the Linux UI tests.
 
 These dependencies are **already included in the source tree** and are built
@@ -130,12 +130,11 @@ ctest --test-dir build --output-on-failure
 CMake builds `build/lib/libpkt_reader.dylib`, `libpkt_sim.dylib` and
 `libpkt_renderer.dylib`. Two macOS specifics differ from Linux:
 
-- **OpenGL profile.** The scene renderer is written against the fixed-function
-  pipeline. macOS has no compatibility profile, so the app uses the legacy
-  OpenGL 2.1 context GLFW creates by default and Dear ImGui uses its
-  fixed-function OpenGL2 backend there. The OpenGL3 backend (GLSL 150) stays in
-  use on Linux and Windows. No OpenGL 3.2 driver is needed, but a graphical
-  session is.
+- **OpenGL profile.** All platforms request an OpenGL 3.3 Core,
+  forward-compatible context and use Dear ImGui's OpenGL3 backend with GLSL
+  330. macOS may supply a newer 4.1 Core context. Scene geometry uses vertex
+  buffers and shaders, including per-pixel lighting with transformed normals.
+  A compatible graphics driver and a graphical session are required.
 - **Libgcrypt.** The reader loads Libgcrypt at runtime with `dlopen`.
   Homebrew's copies live in `/opt/homebrew/lib` (Apple Silicon) or
   `/usr/local/lib` (Intel), which are not on dyld's default search path, so

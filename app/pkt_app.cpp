@@ -71,7 +71,7 @@ int main(int argc, char** argv) {
     pkt::PktRenderer r;
     std::string title = "pkt_sim — " + path;
     if (!r.init(title, 1600, 950)) {
-        std::fprintf(stderr, "GLFW init failed (no display?)\n");
+        std::fprintf(stderr, "Renderer initialization failed: an OpenGL 3.3 Core driver and a graphical session are required.\n");
         return 1;
     }
     if(!example_id.empty()) {

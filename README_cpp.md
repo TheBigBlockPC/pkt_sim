@@ -44,10 +44,10 @@ cmake --build build
 ```
 
 Outputs `build/lib/libpkt_{reader,sim,renderer}.dylib` and the same
-executables under `build/bin/`. macOS has no OpenGL compatibility profile, so
-the app runs on the legacy OpenGL 2.1 context and Dear ImGui uses its
-fixed-function OpenGL2 backend there; the OpenGL3 backend stays in use on Linux
-and Windows. Libgcrypt is loaded at runtime from `/opt/homebrew/lib` or
+executables under `build/bin/`. The scene renderer and Dear ImGui use
+OpenGL 3.3 Core / GLSL 330 on macOS, Linux and Windows. Equipment and cables
+use per-pixel shader lighting; maps, labels and overlays remain unlit.
+Libgcrypt is loaded at runtime from `/opt/homebrew/lib` or
 `/usr/local/lib`, which are not on dyld's default search path — set
 `PKT_LIBGCRYPT` if it lives elsewhere. See the
 [macOS build notes](doc/build-from-source.md#macos-homebrew).
@@ -79,7 +79,7 @@ This builds Release executables, runs the Windows regression tests, and creates:
 
 Copy or extract the **whole folder** to a Windows x64 machine, then open
 `pkt_app.exe`. MSYS2, Python and a compiler are not needed on the destination
-machine. Keep all DLLs and the `assets` directory beside the EXE. An OpenGL 3.2
+machine. Keep all DLLs and the `assets` directory beside the EXE. An OpenGL 3.3 Core
 capable graphics driver is required. Libgcrypt and Libgpg-error are included so
 modern encrypted `.pkt` imports work without setting `PKT_LIBGCRYPT`.
 

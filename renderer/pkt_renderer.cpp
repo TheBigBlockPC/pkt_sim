@@ -63,12 +63,30 @@ PktRenderer::PktRenderer() = default;
 PktRenderer::~PktRenderer() { shutdown(); }
 
 bool PktRenderer::init(const std::string& title, int width, int height) {
+    glfwSetErrorCallback([](int code,const char* message) {
+        std::fprintf(stderr,"GLFW error %d: %s\n",code,message);
+    });
     if (!glfwInit()) return false;
+    glfwDefaultWindowHints();
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR,3);
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR,3);
+    glfwWindowHint(GLFW_OPENGL_PROFILE,GLFW_OPENGL_CORE_PROFILE);
+    glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT,GLFW_TRUE);
     glfwWindowHint(GLFW_SAMPLES,4);
     glfwWindowHint(GLFW_DEPTH_BITS,24);
     win_ = glfwCreateWindow(width, height, title.c_str(), nullptr, nullptr);
     if (!win_) { glfwTerminate(); return false; }
     glfwMakeContextCurrent(win_);
+    auto close_window=[&] { glfwDestroyWindow(win_);win_=nullptr;glfwTerminate(); };
+    if(!load_gl()){close_window();return false;}
+    GLint major=0,minor=0,profile=0;
+    glGetIntegerv(GL_MAJOR_VERSION,&major);glGetIntegerv(GL_MINOR_VERSION,&minor);
+    glGetIntegerv(GL_CONTEXT_PROFILE_MASK,&profile);
+    if(major<3 || (major==3 && minor<3) || !(profile&GL_CONTEXT_CORE_PROFILE_BIT)) {
+        std::fprintf(stderr,"OpenGL 3.3 Core is required (received %s).\n",glGetString(GL_VERSION));
+        close_window();return false;
+    }
+    if(!scene_draw_.init()){close_window();return false;}
     glfwSetWindowSizeLimits(win_,1280,720,GLFW_DONT_CARE,GLFW_DONT_CARE);
     glfwSwapInterval(1); // vsync
 
@@ -77,9 +95,13 @@ bool PktRenderer::init(const std::string& title, int width, int height) {
     ImGuiIO& io = ImGui::GetIO();
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
     ImGui::StyleColorsDark();
-    ImGui_ImplGlfw_InitForOpenGL(win_, true);
-    imgui_gl::init();
-    imgui_gl::create_fonts_texture();
+    if(!ImGui_ImplGlfw_InitForOpenGL(win_, true)) {
+        ImGui::DestroyContext();scene_draw_.shutdown();close_window();return false;
+    }
+    if(!imgui_gl::init()) {
+        ImGui_ImplGlfw_Shutdown();ImGui::DestroyContext();scene_draw_.shutdown();close_window();return false;
+    }
+    if(!imgui_gl::create_fonts_texture()) { shutdown();return false; }
     io.IniFilename = nullptr;
     ImGui::GetStyle().WindowRounding = 5;
     if(const char* path=std::getenv("PKT_ASSET_DIR"))asset_dir_=path;
@@ -143,6 +165,7 @@ void PktRenderer::shutdown() {
     if (!win_) return;
     glfwMakeContextCurrent(win_);
     textures_.clear();
+    scene_draw_.shutdown();
     imgui_gl::shutdown();
     ImGui_ImplGlfw_Shutdown();
     ImGui::DestroyContext();
@@ -480,6 +503,7 @@ void PktRenderer::frame(Simulator& sim, double elapsed_seconds) {
 
     move_camera3d(dt);
     draw_scene_gl();
+    scene_draw_.finish();
     draw_overlay(sim);
     draw_top_bar(sim);
     draw_sidebar(sim);

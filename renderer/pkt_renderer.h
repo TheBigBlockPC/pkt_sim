@@ -5,7 +5,7 @@
 // with packet type + content log, send packet host→host, inspect MAC tables /
 // NAT table / ARP cache / packet contents).
 //
-// Split: raw GL (compatibility profile, immediate mode) draws the scene
+// Split: OpenGL 3.3 Core meshes and GLSL shaders draw the scene
 // geometry, textured PNGs, labels, minimap and packet animations;
 // the panels (sidebar, sim control, packet log, send, inspect) are ordinary
 // ImGui windows on top.
@@ -16,6 +16,7 @@
 #include "pkt_textures.h"
 #include "pkt_editor_state.h"
 #include "pkt_3d_math.h"
+#include "pkt_scene_draw.h"
 
 #include <string>
 
@@ -132,6 +133,7 @@ private:
     void editor_message(const std::string& message,bool error=false);
     const std::vector<ProjectPort>& editor_ports(int device);
     GLFWwindow* win_ = nullptr;
+    SceneDraw scene_draw_;
     const SimNetwork* net_ = nullptr;
     const Snapshot* snap_ = nullptr;
     Simulator* display_sim_ = nullptr;

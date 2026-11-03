@@ -46,6 +46,7 @@ install(FILES "${PROJECT_SOURCE_DIR}/doc/windows-portable.txt" DESTINATION . REN
 install(FILES "${PROJECT_SOURCE_DIR}/doc/windows-third-party.md" DESTINATION licenses COMPONENT Runtime)
 install(FILES "${PROJECT_SOURCE_DIR}/third_party/imgui/LICENSE.txt" DESTINATION licenses/imgui COMPONENT Runtime)
 install(FILES "${PROJECT_SOURCE_DIR}/third_party/tinyxml2/tinyxml2.h" DESTINATION licenses/tinyxml2 COMPONENT Runtime)
+install(DIRECTORY "${PROJECT_SOURCE_DIR}/third_party/opengl/" DESTINATION licenses/opengl COMPONENT Runtime)
 install(FILES "${PROJECT_SOURCE_DIR}/third_party/stb_image.h" DESTINATION licenses/stb COMPONENT Runtime)
 foreach(runtime_dir IN LISTS PKT_RUNTIME_SEARCH_DIRS)
     if(IS_DIRECTORY "${runtime_dir}/../share/licenses")

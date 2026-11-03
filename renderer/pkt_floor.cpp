@@ -9,13 +9,13 @@
 
 namespace pkt {
 namespace {
-void floor_quad(const std::array<double,4>& bounds,double z,double u=1,double v=1) {
+void floor_quad(SceneDraw& draw,const std::array<double,4>& bounds,double z,double u=1,double v=1) {
     // CCW from above, with image (0,0) at the physical map's top-left.
-    glNormal3d(0,0,1);glBegin(GL_QUADS);
-    glTexCoord2d(0,0);glVertex3d(bounds[0],bounds[1],z);
-    glTexCoord2d(0,v);glVertex3d(bounds[0],bounds[3],z);
-    glTexCoord2d(u,v);glVertex3d(bounds[2],bounds[3],z);
-    glTexCoord2d(u,0);glVertex3d(bounds[2],bounds[1],z);glEnd();
+    draw.normal(0,0,1);draw.mesh(Primitive::Quads);
+    draw.uv(0,0);draw.vertex(bounds[0],bounds[1],z);
+    draw.uv(0,v);draw.vertex(bounds[0],bounds[3],z);
+    draw.uv(u,v);draw.vertex(bounds[2],bounds[3],z);
+    draw.uv(u,0);draw.vertex(bounds[2],bounds[1],z);draw.submit();
 }
 const char* material_label(const std::string& material) {
     if(material=="physical")return "Physical view image (default)";
@@ -37,28 +37,29 @@ std::array<double,4> PktRenderer::floor_bounds3d() const {
     extent=std::min(extent,1000000.);return {-extent,extent,extent,-extent};
 }
 void PktRenderer::draw_floor3d(double extent) {
+    auto& draw=scene_draw_;
     std::string selected=project_?project_->floor_texture(scene_location_key()):"physical";
     bool physical=selected=="physical" && background_.id;
     floor_texture3d_=physical?background_:material_texture3d(selected=="physical"?"concrete":selected);
     auto bounds=floor_bounds3d();
-    glDisable(GL_LIGHTING);glDisable(GL_TEXTURE_2D);
-    if(physical)glColor3f(.055f,.075f,.105f);else glColor3f(.38f,.43f,.49f);
-    floor_quad(bounds,-.01);
+    draw.lighting(false);draw.texture(0);
+    if(physical)draw.color(.055f,.075f,.105f);else draw.color(.38f,.43f,.49f);
+    floor_quad(draw,bounds,-.01);
     if(floor_texture3d_.id) {
         bool tiled=(physical && bg_tiled_) || selected=="concrete" || selected=="wood" || selected=="metal" || (selected=="physical" && !background_.id);
         double width=bounds[2]-bounds[0],height=bounds[1]-bounds[3];
         double u=tiled?width:1,v=tiled?height:1;
         if(physical && tiled){u=width*100/background_.width;v=height*100/background_.height;}
-        glEnable(GL_TEXTURE_2D);glBindTexture(GL_TEXTURE_2D,floor_texture3d_.id);
-        glColor4f(1,1,1,1);floor_quad(bounds,-.004,u,v);glDisable(GL_TEXTURE_2D);
+        draw.texture(floor_texture3d_.id);
+        draw.color(1,1,1,1);floor_quad(draw,bounds,-.004,u,v);draw.texture(0);
     }
     // Keep the usual map image unobstructed. The empty physical workspace
     // retains a small grid on its neutral fallback material.
     if(selected=="physical" && !background_.id) {
-        glColor3f(.28f,.33f,.39f);double step=std::max(1.,std::pow(10.,std::floor(std::log10(extent/20))));
-        glBegin(GL_LINES);for(double n=-extent;n<=extent;n+=step){glVertex3d(n,-extent,-.002);glVertex3d(n,extent,-.002);glVertex3d(-extent,n,-.002);glVertex3d(extent,n,-.002);}glEnd();
+        draw.color(.28f,.33f,.39f);double step=std::max(1.,std::pow(10.,std::floor(std::log10(extent/20))));
+        draw.mesh(Primitive::Lines);for(double n=-extent;n<=extent;n+=step){draw.vertex(n,-extent,-.002);draw.vertex(n,extent,-.002);draw.vertex(-extent,n,-.002);draw.vertex(extent,n,-.002);}draw.submit();
     }
-    glEnable(GL_LIGHTING);
+    draw.lighting(true);
 }
 void PktRenderer::draw_floor_selector3d() {
     ImGui::SetNextWindowPos({240,150});

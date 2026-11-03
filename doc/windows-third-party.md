@@ -4,6 +4,7 @@
 - tinyxml2: zlib, https://github.com/leethomason/tinyxml2
 - stb_image: MIT or public domain, https://github.com/nothings/stb
 - GLFW: zlib, https://www.glfw.org/
+- Khronos OpenGL/EGL headers: MIT, https://github.com/KhronosGroup/OpenGL-Registry
 - zlib: zlib, https://zlib.net/
 - Libgcrypt: LGPL 2.1 or later (library), https://gnupg.org/software/libgcrypt/
 - Libgpg-error: LGPL 2.1 or later (library), https://gnupg.org/software/libgpg-error/

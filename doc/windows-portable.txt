@@ -2,7 +2,7 @@ Packet Simulator - Windows x64 portable build
 
 Extract the entire ZIP to a folder, then open pkt_app.exe. Keep all DLLs and the
 assets folder next to the EXE. No Python, MSYS2 or compiler installation is
-needed to run this bundle. Windows 10/11 x64 and an OpenGL 3.2 capable graphics
+needed to run this bundle. Windows 10/11 x64 and an OpenGL 3.3 Core capable graphics
 driver are recommended.
 
 The app starts with an empty network. Use File > Open to import .pkt networks

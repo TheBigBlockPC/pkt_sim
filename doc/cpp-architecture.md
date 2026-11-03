@@ -99,11 +99,20 @@ Protocol behavior (pragmatic):
 
 ## libpkt_renderer.so — OpenGL renderer (Dear ImGui)
 
+All platforms use GLSL 330 and Dear ImGui's OpenGL3 backend. `SceneDraw`
+triangulates CPU geometry and streams positions, normals, colors and UVs into a
+VAO/VBO. Explicit projection, view and model matrices replace the matrix stack
+API. A world-space directional light supplies per-fragment ambient, diffuse and
+Blinn–Phong specular lighting; inverse-transpose normal transforms preserve
+lighting under nonuniform scaling. Maps, text and UI overlays use an unlit shader
+path. Wide strokes and point markers become screen-space triangles, including
+homogeneous clipping for lines crossing the near plane.
+
 ```
 pkt::PktRenderer
-  ├── GLFW window + OpenGL context (compatibility profile) + ImGui init
+  ├── GLFW window + OpenGL 3.3 Core context + ImGui init
   ├── Camera        2D: pan offset, zoom scale; fit-to-content (F)
-  ├── LogicalView   GL immediate mode: devices (saved X/Y, role-colored),
+  ├── LogicalView   VAO/VBO meshes: devices (saved X/Y, role-colored),
   │                 cables (color-coded: copper/serial/wireless-dashed);
   │                 raw OpenGL labels, minimap, hover/selection outline, PNG textures
   ├── PhysicalView  navigable GL containers (P), saved CPUR placements, racks,

@@ -12,51 +12,51 @@
 namespace pkt {
 namespace {
 constexpr double pi=3.141592653589793;
-void vertex(Vec3 p){glVertex3d(p.x,p.y,p.z);}
-void normal(Vec3 p){glNormal3d(p.x,p.y,p.z);}
-void material(float r,float g,float b){glColor3f(r,g,b);}
-void box(Vec3 size,Vec3 at={},Texture texture={}) {
+void vertex(SceneDraw& draw,Vec3 p){draw.vertex(p.x,p.y,p.z);}
+void normal(SceneDraw& draw,Vec3 p){draw.normal(p.x,p.y,p.z);}
+void material(SceneDraw& draw,float r,float g,float b){draw.color(r,g,b);}
+void box(SceneDraw& draw,Vec3 size,Vec3 at={},Texture texture={}) {
     double x=size.x/2,y=size.y/2,z=size.z/2;
     Vec3 v[]={{-x,-y,-z},{x,-y,-z},{x,y,-z},{-x,y,-z},{-x,-y,z},{x,-y,z},{x,y,z},{-x,y,z}};
     int faces[][4]={{0,3,2,1},{4,5,6,7},{0,1,5,4},{1,2,6,5},{2,3,7,6},{3,0,4,7}};
     Vec3 ns[]={{0,0,-1},{0,0,1},{0,-1,0},{1,0,0},{0,1,0},{-1,0,0}};
-    if(texture.id){glEnable(GL_TEXTURE_2D);glBindTexture(GL_TEXTURE_2D,texture.id);}
-    glBegin(GL_QUADS);
-    for(int f=0;f<6;++f){normal(ns[f]);for(int j=0;j<4;++j){glTexCoord2d(j==1 || j==2,j>=2);vertex(v[faces[f][j]]+at);}}
-    glEnd();glDisable(GL_TEXTURE_2D);
+    draw.texture(texture.id);
+    draw.mesh(Primitive::Quads);
+    for(int f=0;f<6;++f){normal(draw,ns[f]);for(int j=0;j<4;++j){draw.uv(j==1 || j==2,j>=2);vertex(draw,v[faces[f][j]]+at);}}
+    draw.submit();draw.texture(0);
 }
 // Chamfered chassis catches the key light along edges with a small mesh.
-void chassis(Vec3 size,Texture texture) {
+void chassis(SceneDraw& draw,Vec3 size,Texture texture) {
     double x=size.x/2,y=size.y/2,z=size.z/2,b=std::min({x,y,z})*.22;
     Vec3 ring[]={{-x+b,-y,0},{x-b,-y,0},{x,-y+b,0},{x,y-b,0},{x-b,y,0},{-x+b,y,0},{-x,y-b,0},{-x,-y+b,0}};
-    glEnable(GL_TEXTURE_2D);glBindTexture(GL_TEXTURE_2D,texture.id);
-    glBegin(GL_QUADS);
-    for(int i=0;i<8;++i){auto a=ring[i],c=ring[(i+1)%8];auto n=unit(cross(c-a,{0,0,1}));normal(n);
-        for(auto v:{a+Vec3{0,0,-z+b},c+Vec3{0,0,-z+b},c+Vec3{0,0,z-b},a+Vec3{0,0,z-b}}){glTexCoord2d(v.x/size.x+.5,v.z/size.z+.5);vertex(v);}
+    draw.texture(texture.id);
+    draw.mesh(Primitive::Quads);
+    for(int i=0;i<8;++i){auto a=ring[i],c=ring[(i+1)%8];auto n=unit(cross(c-a,{0,0,1}));normal(draw,n);
+        for(auto v:{a+Vec3{0,0,-z+b},c+Vec3{0,0,-z+b},c+Vec3{0,0,z-b},a+Vec3{0,0,z-b}}){draw.uv(v.x/size.x+.5,v.z/size.z+.5);vertex(draw,v);}
         for(double sign:{-1.,1.}) {
-            Vec3 aa{a.x*(1-b/x),a.y*(1-b/y),sign*z},cc{c.x*(1-b/x),c.y*(1-b/y),sign*z};normal(unit(n+Vec3{0,0,sign}));
+            Vec3 aa{a.x*(1-b/x),a.y*(1-b/y),sign*z},cc{c.x*(1-b/x),c.y*(1-b/y),sign*z};normal(draw,unit(n+Vec3{0,0,sign}));
             std::array<Vec3,4> bevel{a+Vec3{0,0,sign*(z-b)},c+Vec3{0,0,sign*(z-b)},cc,aa};
             if(sign<0)std::reverse(bevel.begin(),bevel.end());
-            for(auto v:bevel){glTexCoord2d(v.x/size.x+.5,v.y/size.y+.5);vertex(v);}
+            for(auto v:bevel){draw.uv(v.x/size.x+.5,v.y/size.y+.5);vertex(draw,v);}
         }
     }
-    glEnd();
-    for(double sign:{-1.,1.}){normal({0,0,sign});glBegin(GL_TRIANGLE_FAN);glTexCoord2d(.5,.5);vertex({0,0,sign*z});for(int i=0;i<=8;++i){auto a=ring[(sign>0?i:8-i)%8];glTexCoord2d(a.x/size.x+.5,a.y/size.y+.5);vertex({a.x*(1-b/x),a.y*(1-b/y),sign*z});}glEnd();}
-    glDisable(GL_TEXTURE_2D);
+    draw.submit();
+    for(double sign:{-1.,1.}){normal(draw,{0,0,sign});draw.mesh(Primitive::TriangleFan);draw.uv(.5,.5);vertex(draw,{0,0,sign*z});for(int i=0;i<=8;++i){auto a=ring[(sign>0?i:8-i)%8];draw.uv(a.x/size.x+.5,a.y/size.y+.5);vertex(draw,{a.x*(1-b/x),a.y*(1-b/y),sign*z});}draw.submit();}
+    draw.texture(0);
 }
-void transform(const Transform3D& t) {
-    glTranslated(t.position[0],t.position[1],t.position[2]);
-    for(int i=2;i>=0;--i)glRotated(t.rotation[i],i==0,i==1,i==2);
-    glScaled(t.scale[0],t.scale[1],t.scale[2]);
+void transform(SceneDraw& draw,const Transform3D& t) {
+    draw.translate(t.position[0],t.position[1],t.position[2]);
+    for(int i=2;i>=0;--i)draw.rotate(t.rotation[i],i==0,i==1,i==2);
+    draw.scale(t.scale[0],t.scale[1],t.scale[2]);
 }
-void tube(Vec3 a,Vec3 b,double radius) {
+void tube(SceneDraw& draw,Vec3 a,Vec3 b,double radius) {
     auto direction=unit(b-a),u=unit(cross(direction,std::abs(direction.z)>.9?Vec3{1,0,0}:Vec3{0,0,1})),v=cross(direction,u);
-    glBegin(GL_QUAD_STRIP);
-    for(int i=0;i<=8;++i){double angle=i*2*pi/8;auto n=u*std::cos(angle)+v*std::sin(angle);normal(n);vertex(b+n*radius);vertex(a+n*radius);}glEnd();
+    draw.mesh(Primitive::QuadStrip);
+    for(int i=0;i<=8;++i){double angle=i*2*pi/8;auto n=u*std::cos(angle)+v*std::sin(angle);normal(draw,n);vertex(draw,b+n*radius);vertex(draw,a+n*radius);}draw.submit();
 }
 // A single connected sweep shares each ring between adjacent segments.
 // Capped ends and connector plugs remove cracks at bends and socket seams.
-void cable_mesh(const std::vector<Vec3>& input,double radius) {
+void cable_mesh(SceneDraw& draw,const std::vector<Vec3>& input,double radius) {
     std::vector<Vec3> path;for(auto p:input)if(path.empty() || length(p-path.back())>1e-8)path.push_back(p);
     if(path.size()<2)return;
     struct Ring { Vec3 center,u,v; };std::vector<Ring> rings;Vec3 previous;
@@ -67,25 +67,24 @@ void cable_mesh(const std::vector<Vec3>& input,double radius) {
         u=unit(u);previous=u;rings.push_back({path[n],u,cross(tangent,u)});
     }
     for(size_t n=1;n<rings.size();++n) {
-        glBegin(GL_QUAD_STRIP);
-        for(int i=0;i<=8;++i){double a=i*2*pi/8;for(const auto& ring:{rings[n],rings[n-1]}){auto radial=ring.u*std::cos(a)+ring.v*std::sin(a);normal(radial);vertex(ring.center+radial*radius);}}
-        glEnd();
+        draw.mesh(Primitive::QuadStrip);
+        for(int i=0;i<=8;++i){double a=i*2*pi/8;for(const auto& ring:{rings[n],rings[n-1]}){auto radial=ring.u*std::cos(a)+ring.v*std::sin(a);normal(draw,radial);vertex(draw,ring.center+radial*radius);}}
+        draw.submit();
     }
     for(size_t end:{size_t(0),rings.size()-1}) {
-        const auto& ring=rings[end];normal(unit(end?path.back()-path[path.size()-2]:path[0]-path[1]));
-        glBegin(GL_TRIANGLE_FAN);vertex(ring.center);for(int n=0;n<=8;++n){double a=(end?1:-1)*n*2*pi/8;vertex(ring.center+(ring.u*std::cos(a)+ring.v*std::sin(a))*radius);}glEnd();
+        const auto& ring=rings[end];normal(draw,unit(end?path.back()-path[path.size()-2]:path[0]-path[1]));
+        draw.mesh(Primitive::TriangleFan);vertex(draw,ring.center);for(int n=0;n<=8;++n){double a=(end?1:-1)*n*2*pi/8;vertex(draw,ring.center+(ring.u*std::cos(a)+ring.v*std::sin(a))*radius);}draw.submit();
     }
 }
-void connector(Vec3 anchor,Vec3 outward,double scale=1) {
+void connector(SceneDraw& draw,Vec3 anchor,Vec3 outward,double scale=1) {
     auto u=unit(cross(outward,std::abs(outward.z)>.9?Vec3{1,0,0}:Vec3{0,0,1})),v=cross(u,outward);
     auto p=anchor+outward*(.006*scale);
-    double matrix[]={u.x,u.y,u.z,0,outward.x,outward.y,outward.z,0,v.x,v.y,v.z,0,p.x,p.y,p.z,1};
-    glPushMatrix();glMultMatrixd(matrix);material(.55f,.62f,.69f);box({.010*scale,.016*scale,.006*scale});glPopMatrix();
+    draw.push_model();draw.multiply_model(Mat4{{u.x,u.y,u.z,0,outward.x,outward.y,outward.z,0,v.x,v.y,v.z,0,p.x,p.y,p.z,1}});material(draw,.55f,.62f,.69f);box(draw,{.010*scale,.016*scale,.006*scale});draw.pop_model();
 }
-void outline(Vec3 size) {
-    glDisable(GL_LIGHTING);material(1,.78f,.3f);glLineWidth(2);
-    for(int i=0;i<2;++i){glBegin(GL_LINE_LOOP);for(auto p:{Vec3{-size.x/2,-size.y/2,(i-.5)*size.z},Vec3{size.x/2,-size.y/2,(i-.5)*size.z},Vec3{size.x/2,size.y/2,(i-.5)*size.z},Vec3{-size.x/2,size.y/2,(i-.5)*size.z}})vertex(p);glEnd();}
-    glBegin(GL_LINES);for(int i=0;i<4;++i){double x=(i&1?1:-1)*size.x/2,y=(i&2?1:-1)*size.y/2;vertex({x,y,-size.z/2});vertex({x,y,size.z/2});}glEnd();glLineWidth(1);glEnable(GL_LIGHTING);
+void outline(SceneDraw& draw,Vec3 size) {
+    draw.lighting(false);material(draw,1,.78f,.3f);draw.line_width(2);
+    for(int i=0;i<2;++i){draw.mesh(Primitive::LineLoop);for(auto p:{Vec3{-size.x/2,-size.y/2,(i-.5)*size.z},Vec3{size.x/2,-size.y/2,(i-.5)*size.z},Vec3{size.x/2,size.y/2,(i-.5)*size.z},Vec3{-size.x/2,size.y/2,(i-.5)*size.z}})vertex(draw,p);draw.submit();}
+    draw.mesh(Primitive::Lines);for(int i=0;i<4;++i){double x=(i&1?1:-1)*size.x/2,y=(i&2?1:-1)*size.y/2;vertex(draw,{x,y,-size.z/2});vertex(draw,{x,y,size.z/2});}draw.submit();draw.line_width(1);draw.lighting(true);
 }
 }
 std::string PktRenderer::scene_location_key() const {
@@ -270,85 +269,86 @@ void PktRenderer::mouse_move3d(double x,double y) {
 }
 
 void PktRenderer::draw_scene3d() {
+    auto& draw=scene_draw_;
     int fw,fh,w,h;glfwGetFramebufferSize(win_,&fw,&fh);glfwGetWindowSize(win_,&w,&h);
+    if(fw<=0 || fh<=0 || w<=0 || h<=0)return;
     glViewport(0,0,fw,fh);glClearColor(.055f,.075f,.105f,1);glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
     int left=int(225.*fw/w),bottom=int(190.*fh/h),width=int((w-655.)*fw/w),height=int((h-268.)*fh/h);
     if(width<=0 || height<=0)return;
     glViewport(left,bottom,width,height);glEnable(GL_SCISSOR_TEST);glScissor(left,bottom,width,height);
-    glMatrixMode(GL_PROJECTION);glLoadIdentity();double near=.03,far=200000,k=std::tan(pi/6)*near;glFrustum(-k*width/height,k*width/height,-k,k,near,far);
-    glMatrixMode(GL_MODELVIEW);auto r=camera3d_.right(),u=camera3d_.up(),f=camera3d_.forward(),eye=camera3d_.eye;
-    double matrix[]={r.x,u.x,-f.x,0,r.y,u.y,-f.y,0,r.z,u.z,-f.z,0,-dot(r,eye),-dot(u,eye),dot(f,eye),1};glLoadMatrixd(matrix);
+    double near=.03,far=200000,k=std::tan(pi/6)*near;
+    auto r=camera3d_.right(),u=camera3d_.up(),f=camera3d_.forward(),eye=camera3d_.eye;
+    Mat4 view{{r.x,u.x,-f.x,0,r.y,u.y,-f.y,0,r.z,u.z,-f.z,0,-dot(r,eye),-dot(u,eye),dot(f,eye),1}};
+    draw.start(Mat4::frustum(-k*width/height,k*width/height,-k,k,near,far),view);
     glFrontFace(GL_CCW);glCullFace(GL_BACK);glEnable(GL_CULL_FACE);culled_world3d_=glIsEnabled(GL_CULL_FACE)==GL_TRUE;
-    glEnable(GL_DEPTH_TEST);glEnable(GL_NORMALIZE);glEnable(GL_LIGHTING);glEnable(GL_LIGHT0);glEnable(GL_COLOR_MATERIAL);glColorMaterial(GL_FRONT_AND_BACK,GL_AMBIENT_AND_DIFFUSE);
-    GLfloat light[]={-.5f,-.7f,1.5f,0},ambient[]={.35f,.38f,.44f,1},diffuse[]={.85f,.84f,.8f,1};glLightfv(GL_LIGHT0,GL_POSITION,light);glLightfv(GL_LIGHT0,GL_DIFFUSE,diffuse);glLightModelfv(GL_LIGHT_MODEL_AMBIENT,ambient);
-    GLfloat specular[]={.18f,.18f,.18f,1};glMaterialfv(GL_FRONT_AND_BACK,GL_SPECULAR,specular);glMaterialf(GL_FRONT_AND_BACK,GL_SHININESS,32);
+    glEnable(GL_DEPTH_TEST);draw.lighting(true);
     glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
     auto items=scene_items3d();double extent=12;
     for(const auto& item:items)extent=std::max(extent,std::max(std::abs(item.transform.position[0])+item.transform.scale[0],std::abs(item.transform.position[1])+item.transform.scale[1])+3);
     extent=std::min(extent,1000000.);
     draw_floor3d(extent);
-    glDisable(GL_LIGHTING);
+    draw.lighting(false);
     // Soft inexpensive contact shadows, independent of mesh detail.
     glDepthMask(GL_FALSE);
     for(const auto& item:items){auto p=vec(item.transform.position);double rx=item.size.x*item.transform.scale[0]*.7,ry=item.size.y*item.transform.scale[1]*.7;
-        glBegin(GL_TRIANGLE_FAN);glColor4f(0,0,0,.28f);vertex({p.x,p.y,.003});glColor4f(0,0,0,0);for(int n=0;n<=24;++n)vertex({p.x+rx*std::cos(n*2*pi/24),p.y+ry*std::sin(n*2*pi/24),.003});glEnd();}
-    glDepthMask(GL_TRUE);glEnable(GL_LIGHTING);
+        draw.mesh(Primitive::TriangleFan);draw.color(0,0,0,.28f);vertex(draw,{p.x,p.y,.003});draw.color(0,0,0,0);for(int n=0;n<=24;++n)vertex(draw,{p.x+rx*std::cos(n*2*pi/24),p.y+ry*std::sin(n*2*pi/24),.003});draw.submit();}
+    glDepthMask(GL_TRUE);draw.lighting(true);
     auto cable_paths=cable_paths3d(items);
     for(const auto& path:cable_paths) {
         const auto& wire=wires_[path.wire];
         bool up=true;if(wire.sim_link>=0){const auto& l=net_->links[wire.sim_link];up=net_->devices[l.a/1000].ifaces[l.a%1000].up && net_->devices[l.b/1000].ifaces[l.b%1000].up;}
-        if(!up)material(.8f,.15f,.18f);else if(wire.type.find("Fiber")!=std::string::npos)material(.15f,.85f,.65f);else if(wire.type.find("Console")!=std::string::npos)material(.2f,.65f,.95f);else if(wire.type.find("erial")!=std::string::npos)material(.3f,.8f,.4f);else material(.19f,.42f,.85f);
+        if(!up)material(draw,.8f,.15f,.18f);else if(wire.type.find("Fiber")!=std::string::npos)material(draw,.15f,.85f,.65f);else if(wire.type.find("Console")!=std::string::npos)material(draw,.2f,.65f,.95f);else if(wire.type.find("erial")!=std::string::npos)material(draw,.3f,.8f,.4f);else material(draw,.19f,.42f,.85f);
         // Keep subpixel cable runs continuous when zoomed out. The depth-
         // tested centre stroke fills MSAA coverage gaps in a thin tube without
         // drawing through equipment; close-up geometry keeps its round shape.
-        glDisable(GL_LIGHTING);glDepthMask(GL_FALSE);glLineWidth(1.6f);glBegin(GL_LINE_STRIP);
-        for(auto p:path.points)vertex(p);
-        glEnd();glLineWidth(1);glDepthMask(GL_TRUE);glEnable(GL_LIGHTING);
-        cable_mesh(path.points,.003);
+        draw.lighting(false);glDepthMask(GL_FALSE);draw.line_width(1.6f);draw.mesh(Primitive::LineStrip);
+        for(auto p:path.points)vertex(draw,p);
+        draw.submit();draw.line_width(1);glDepthMask(GL_TRUE);draw.lighting(true);
+        cable_mesh(draw,path.points,.003);
 
         for(const auto& endpoint:{std::make_pair(wire.a,wire.from_port),std::make_pair(wire.b,wire.to_port)}) {
             Vec3 anchor,outward;if(!cable_endpoint3d(items,endpoint.first,endpoint.second,anchor,outward))continue;
             double scale=1;for(const auto& item:items)if(item.device==endpoint.first)scale=std::min({item.transform.scale[0],item.transform.scale[1],item.transform.scale[2]});
-            connector(anchor,outward,scale);
+            connector(draw,anchor,outward,scale);
         }
     }
     Texture metal=textures_.file(asset_dir_+"/textures/metal.png");
     for(const auto& item:items) {
-        glPushMatrix();transform(item.transform);auto size=item.size;
+        draw.push_model();transform(draw,item.transform);auto size=item.size;
         if(!item.cube.empty()) {
             Texture texture;for(const auto& c:project_->physical_scene().cubes)if(c.id==item.cube){texture=material_texture3d(c.texture);break;}
-            material(.9f,.9f,.9f);box(size,{},texture);
+            material(draw,.9f,.9f,.9f);box(draw,size,{},texture);
         }else if(item.place!=-1) {
             if(item.portal) {
-                material(.40f,.27f,.60f);box(size,{},metal);
-                material(.8f,.68f,1);tube({-.19,-.06,0},{.19,-.06,0},.013);
-                tube({.19,-.06,0},{.09,-.06,.09},.013);tube({.19,-.06,0},{.09,-.06,-.09},.013);
+                material(draw,.40f,.27f,.60f);box(draw,size,{},metal);
+                material(draw,.8f,.68f,1);tube(draw,{-.19,-.06,0},{.19,-.06,0},.013);
+                tube(draw,{.19,-.06,0},{.09,-.06,.09},.013);tube(draw,{.19,-.06,0},{.09,-.06,-.09},.013);
             }else if(snap_->physical.nodes[item.place].kind=="4") {
-                material(.26f,.32f,.39f);for(double side:{-.29,.29})for(double back:{-.29,.29})box({.045,.045,2.1},{side,back,0},metal);
-                box({.65,.65,.06},{0,0,-1.02},metal);box({.65,.65,.06},{0,0,1.02},metal);
-                material(.55f,.58f,.6f);for(int n=0;n<42;++n)for(double side:{-.29,.29})box({.025,.009,.008},{side,-.316,rack_unit_center(n+1,1)-1.05});
+                material(draw,.26f,.32f,.39f);for(double side:{-.29,.29})for(double back:{-.29,.29})box(draw,{.045,.045,2.1},{side,back,0},metal);
+                box(draw,{.65,.65,.06},{0,0,-1.02},metal);box(draw,{.65,.65,.06},{0,0,1.02},metal);
+                material(draw,.55f,.58f,.6f);for(int n=0;n<42;++n)for(double side:{-.29,.29})box(draw,{.025,.009,.008},{side,-.316,rack_unit_center(n+1,1)-1.05});
             }else {
-                material(.35f,.49f,.62f);box(size,{},metal);material(.12f,.21f,.3f);
-                for(int n=0;n<4;++n)box({.18,.015,.22},{-.43+n*.28,-size.y/2-.01,.06});
-                material(.25f,.3f,.36f);box({size.x+ .08,size.y+.08,.08},{0,0,size.z/2+.04});
+                material(draw,.35f,.49f,.62f);box(draw,size,{},metal);material(draw,.12f,.21f,.3f);
+                for(int n=0;n<4;++n)box(draw,{.18,.015,.22},{-.43+n*.28,-size.y/2-.01,.06});
+                material(draw,.25f,.3f,.36f);box(draw,{size.x+ .08,size.y+.08,.08},{0,0,size.z/2+.04});
             }
         }else {
             const auto& d=snap_->devices[item.device];auto family=device_family(d.kind,d.model);
             bool server=d.kind.find("Server")!=std::string::npos,laptop=d.kind.find("Laptop")!=std::string::npos && rack_container(*snap_,item.device)<0;
             bool host=family==DeviceFamily::Host && size.z>.3 && !server && rack_container(*snap_,item.device)<0;
             if(host) {
-                material(.17f,.21f,.26f);box({.32,.08,.24},{-.06,0,.1},metal);material(.08f,.28f,.4f);box({.28,.008,.19},{-.06,-.045,.1});
-                material(.35f,.39f,.44f);box({.025,.05,.18},{-.06,0,-.10});box({.24,.19,.025},{-.06,0,-.24});box({.12,.26,.36},{.18,.01,-.08},metal);
+                material(draw,.17f,.21f,.26f);box(draw,{.32,.08,.24},{-.06,0,.1},metal);material(draw,.08f,.28f,.4f);box(draw,{.28,.008,.19},{-.06,-.045,.1});
+                material(draw,.35f,.39f,.44f);box(draw,{.025,.05,.18},{-.06,0,-.10});box(draw,{.24,.19,.025},{-.06,0,-.24});box(draw,{.12,.26,.36},{.18,.01,-.08},metal);
             }else if(laptop) {
-                material(.26f,.30f,.35f);box({size.x,size.y,.025},{0,0,-size.z/2+.0125},metal);
-                material(.10f,.16f,.21f);glPushMatrix();glTranslated(0,size.y*.43,0);chassis({size.x,.025,size.z*.9},metal);glPopMatrix();
-                material(.08f,.4f,.55f);box({size.x*.88,.004,size.z*.75},{0,size.y*.43-.017,.005});
+                material(draw,.26f,.30f,.35f);box(draw,{size.x,size.y,.025},{0,0,-size.z/2+.0125},metal);
+                material(draw,.10f,.16f,.21f);draw.push_model();draw.translate(0,size.y*.43,0);chassis(draw,{size.x,.025,size.z*.9},metal);draw.pop_model();
+                material(draw,.08f,.4f,.55f);box(draw,{size.x*.88,.004,size.z*.75},{0,size.y*.43-.017,.005});
             }else {
-                material(family==DeviceFamily::Router?.44f:.34f,.44f,.54f);chassis(size,metal);
-                material(.33f,.39f,.44f);box({size.x*.97,.012,size.z*.83},{0,-size.y/2-.005,0});
+                material(draw,family==DeviceFamily::Router?.44f:.34f,.44f,.54f);chassis(draw,size,metal);
+                material(draw,.33f,.39f,.44f);box(draw,{size.x*.97,.012,size.z*.83},{0,-size.y/2-.005,0});
                 // Narrow slots on the top panel add scale without heavy meshes.
-                material(.06f,.09f,.12f);for(int n=0;n<9;++n)box({.004,size.y*.3,.002},{-size.x*.34+n*size.x*.045,size.y*.15,size.z/2+.001});
-                if(server){material(.08f,.10f,.13f);for(int drive=0;drive<4;++drive)box({size.x*.8,.013,.035},{0,-size.y/2-.012,size.z*.3-drive*.055});}
+                material(draw,.06f,.09f,.12f);for(int n=0;n<9;++n)box(draw,{.004,size.y*.3,.002},{-size.x*.34+n*size.x*.045,size.y*.15,size.z/2+.001});
+                if(server){material(draw,.08f,.10f,.13f);for(int drive=0;drive<4;++drive)box(draw,{size.x*.8,.013,.035},{0,-size.y/2-.012,size.z*.3-drive*.055});}
             }
             // Every saved hardware port gets its own socket; kind controls shape/color.
             if(d.descriptor) {
@@ -356,47 +356,47 @@ void PktRenderer::draw_scene3d() {
                     const auto texture=descriptor_texture(*d.descriptor,d.descriptor->hardware.at("physical").at("panels").at(panel).get<std::string>());
                     if(!texture.id)continue;
                     const bool front=std::string(panel)=="front";double y=(front?-1:1)*(size.y/2+.0061),x=size.x/2,z=size.z/2;
-                    glEnable(GL_TEXTURE_2D);glBindTexture(GL_TEXTURE_2D,texture.id);material(1,1,1);
-                    glBegin(GL_QUADS);glNormal3d(0,front?-1:1,0);
-                    if(front){glTexCoord2d(0,1);glVertex3d(-x,y,-z);glTexCoord2d(1,1);glVertex3d(x,y,-z);glTexCoord2d(1,0);glVertex3d(x,y,z);glTexCoord2d(0,0);glVertex3d(-x,y,z);}
-                    else {glTexCoord2d(0,1);glVertex3d(x,y,-z);glTexCoord2d(1,1);glVertex3d(-x,y,-z);glTexCoord2d(1,0);glVertex3d(-x,y,z);glTexCoord2d(0,0);glVertex3d(x,y,z);}
-                    glEnd();glDisable(GL_TEXTURE_2D);
+                    draw.texture(texture.id);material(draw,1,1,1);
+                    draw.mesh(Primitive::Quads);draw.normal(0,front?-1:1,0);
+                    if(front){draw.uv(0,1);draw.vertex(-x,y,-z);draw.uv(1,1);draw.vertex(x,y,-z);draw.uv(1,0);draw.vertex(x,y,z);draw.uv(0,0);draw.vertex(-x,y,z);}
+                    else {draw.uv(0,1);draw.vertex(x,y,-z);draw.uv(1,1);draw.vertex(-x,y,-z);draw.uv(1,0);draw.vertex(-x,y,z);draw.uv(0,0);draw.vertex(x,y,z);}
+                    draw.submit();draw.texture(0);
                 }
             }
             const auto& ports=d.ports;auto layout=port_layout3d(item.device,size);
             for(size_t n=0;n<ports.size();++n) {
                 const auto& port=ports[n];const auto& visual=layout[n];auto p=visual.center;double pw=visual.width,ph=visual.height;
                 bool fiber=port.kind.find("Fiber")!=std::string::npos,serial=port.kind.find("Serial")!=std::string::npos,usb=port.kind.find("USB")!=std::string::npos;
-                if(visual.radio){material(.14f,.17f,.2f);tube({p.x,p.y,size.z/2},p,.007);continue;}
-                if(fiber)material(.18f,.7f,.67f);else if(serial)material(.4f,.7f,.8f);else if(usb)material(.6f,.63f,.66f);else material(.06f,.08f,.10f);
+                if(visual.radio){material(draw,.14f,.17f,.2f);tube(draw,{p.x,p.y,size.z/2},p,.007);continue;}
+                if(fiber)material(draw,.18f,.7f,.67f);else if(serial)material(draw,.4f,.7f,.8f);else if(usb)material(draw,.6f,.63f,.66f);else material(draw,.06f,.08f,.10f);
                 Vec3 socket_size{pw,.013,ph};
                 if(std::abs(visual.outward.x)>.5)socket_size={.013,pw,ph};
                 if(std::abs(visual.outward.z)>.5)socket_size={pw,ph,.013};
-                box(socket_size,p);
-                if(!fiber && !serial && !usb){material(.7f,.56f,.27f);box({pw*.6,.003,ph*.12},p+visual.outward*.008+Vec3{0,0,ph*.25});}
+                box(draw,socket_size,p);
+                if(!fiber && !serial && !usb){material(draw,.7f,.56f,.27f);box(draw,{pw*.6,.003,ph*.12},p+visual.outward*.008+Vec3{0,0,ph*.25});}
                 bool off=d.power=="false" || port.power=="false";
-                material(off?.45f:.3f,off?.12f:.9f,.2f);box({.004,.005,.004},p+visual.outward*.01+Vec3{pw*.48,0,ph*.45});
+                material(draw,off?.45f:.3f,off?.12f:.9f,.2f);box(draw,{.004,.005,.004},p+visual.outward*.01+Vec3{pw*.48,0,ph*.45});
             }
-            if(item.device==selected_ || item.device==hover_)outline(size*1.08);
+            if(item.device==selected_ || item.device==hover_)outline(draw,size*1.08);
         }
-        if(!item.cube.empty() && item.cube==cube_selection_)outline(size*1.01);
-        glPopMatrix();
+        if(!item.cube.empty() && item.cube==cube_selection_)outline(draw,size*1.01);
+        draw.pop_model();
     }
     // A rack-level view retains the open frame around its equipment.
     if(location_>=0 && snap_->physical.nodes[location_].kind=="4") {
-        material(.26f,.32f,.39f);for(double side:{1.31,1.89})for(double back:{-1.29,-.71})box({.045,.045,2.1},{side,back,1.05},metal);
-        box({.65,.65,.06},{1.6,-1,.03},metal);box({.65,.65,.06},{1.6,-1,2.07},metal);
-        material(.55f,.58f,.6f);for(int n=1;n<=rack_capacity;++n)for(double side:{1.31,1.89})box({.018,.01,.006},{side,-1.316,rack_unit_center(n,1)});
+        material(draw,.26f,.32f,.39f);for(double side:{1.31,1.89})for(double back:{-1.29,-.71})box(draw,{.045,.045,2.1},{side,back,1.05},metal);
+        box(draw,{.65,.65,.06},{1.6,-1,.03},metal);box(draw,{.65,.65,.06},{1.6,-1,2.07},metal);
+        material(draw,.55f,.58f,.6f);for(int n=1;n<=rack_capacity;++n)for(double side:{1.31,1.89})box(draw,{.018,.01,.006},{side,-1.316,rack_unit_center(n,1)});
     }
     if(display_sim_)for(const auto& flight:flights_) {
-        auto color=packet_color(display_sim_->events()[flight.event]);material(color.r,color.g,color.b);
-        if(flight.from==flight.to){auto item=std::find_if(items.begin(),items.end(),[&](const Item3D& i){return i.device==flight.from;});if(item!=items.end())box({.045,.035,.035},vec(item->transform.position));continue;}
+        auto color=packet_color(display_sim_->events()[flight.event]);material(draw,color.r,color.g,color.b);
+        if(flight.from==flight.to){auto item=std::find_if(items.begin(),items.end(),[&](const Item3D& i){return i.device==flight.from;});if(item!=items.end())box(draw,{.045,.035,.035},vec(item->transform.position));continue;}
         bool airborne=false;
         for(const auto& wire:wires_)if(wireless_wire3d(wire) && ((wire.a==flight.from && wire.b==flight.to) || (wire.b==flight.from && wire.a==flight.to))) {
             Vec3 a,b;bool source=radio_endpoint3d(items,flight.from,a),target=radio_endpoint3d(items,flight.to,b);
             double t=std::clamp(flight.age/flight.duration,0.,1.);
-            if(source && target){auto p=a*(1-t)+b*t;p.z+=.15*std::sin(t*pi);box({.04,.03,.03},p);}
-            else if(source || target)box({.04,.03,.03},source?a:b);
+            if(source && target){auto p=a*(1-t)+b*t;p.z+=.15*std::sin(t*pi);box(draw,{.04,.03,.03},p);}
+            else if(source || target)box(draw,{.04,.03,.03},source?a:b);
             airborne=true;break;
         }
         if(airborne)continue;
@@ -405,11 +405,11 @@ void PktRenderer::draw_scene3d() {
             if(!forward && !reverse)continue;
             const auto& event=display_sim_->events()[flight.event];
             if(wire.sim_link>=0 && event.from_iface>=0){const auto& link=net_->links[wire.sim_link];if(link.a!=event.from_iface && link.b!=event.from_iface)continue;}
-            double t=std::clamp(flight.age/flight.duration,0.,1.);box({.045,.035,.035},path_point(path.points,forward?t:1-t));break;
+            double t=std::clamp(flight.age/flight.duration,0.,1.);box(draw,{.045,.035,.035},path_point(path.points,forward?t:1-t));break;
         }
     }
-    glDisable(GL_LIGHTING);glDisable(GL_LIGHT0);glDisable(GL_COLOR_MATERIAL);glDisable(GL_NORMALIZE);glDisable(GL_DEPTH_TEST);glDisable(GL_CULL_FACE);
-    glViewport(0,0,fw,fh);glMatrixMode(GL_PROJECTION);glLoadIdentity();glOrtho(0,w,h,0,-1,1);glMatrixMode(GL_MODELVIEW);glLoadIdentity();
+    draw.lighting(false);glDisable(GL_DEPTH_TEST);glDisable(GL_CULL_FACE);
+    glViewport(0,0,fw,fh);draw.start(Mat4::ortho(0,w,h,0,-1,1));
     std::vector<std::array<double,4>> label_bounds;
     for(const auto& item:items) {
         auto p=vec(item.transform.position);p.z+=item.size.z*item.transform.scale[2]/2+.08;double x,y;
@@ -423,7 +423,7 @@ void PktRenderer::draw_scene3d() {
         bool overlap=std::any_of(label_bounds.begin(),label_bounds.end(),[&](const auto& b){return bounds[0]<b[2] && bounds[2]>b[0] && bounds[1]<b[3] && bounds[3]>b[1];});
         if(overlap && !priority)continue;
         label_bounds.push_back(bounds);
-        glColor4f(.035f,.05f,.07f,.7f);glBegin(GL_QUADS);glVertex2d(bounds[0],bounds[1]);glVertex2d(bounds[2],bounds[1]);glVertex2d(bounds[2],bounds[3]);glVertex2d(bounds[0],bounds[3]);glEnd();
+        draw.color(.035f,.05f,.07f,.7f);draw.mesh(Primitive::Quads);draw.vertex(bounds[0],bounds[1]);draw.vertex(bounds[2],bounds[1]);draw.vertex(bounds[2],bounds[3]);draw.vertex(bounds[0],bounds[3]);draw.submit();
         draw_text_gl(x-tw/2,y,label);
     }
     if(location_>=0 && snap_->physical.nodes[location_].kind=="4")for(int slot=1;slot<=rack_capacity;++slot)if(slot==1 || slot%5==0 || slot==rack_capacity) {
@@ -434,15 +434,15 @@ void PktRenderer::draw_scene3d() {
     for(const auto& item:items)if(item.device>=0) {
         Vec3 antenna;if(!radio_endpoint3d(items,item.device,antenna))continue;double x,y;
         if(!screen3d(antenna,x,y))continue;
-        glColor3f(.3f,.8f,1);glPointSize(3);glBegin(GL_POINTS);glVertex2d(x,y);glEnd();glPointSize(1);
-        glLineWidth(1.5f);for(double radius:{5.,9.,13.}){glBegin(GL_LINE_STRIP);for(int n=0;n<=20;++n){double a=-pi*.85+pi*.7*n/20;glVertex2d(x+radius*std::cos(a),y+radius*std::sin(a));}glEnd();}glLineWidth(1);
+        draw.color(.3f,.8f,1);draw.point_size(3);draw.mesh(Primitive::Points);draw.vertex(x,y);draw.submit();draw.point_size(1);
+        draw.line_width(1.5f);for(double radius:{5.,9.,13.}){draw.mesh(Primitive::LineStrip);for(int n=0;n<=20;++n){double a=-pi*.85+pi*.7*n/20;draw.vertex(x+radius*std::cos(a),y+radius*std::sin(a));}draw.submit();}draw.line_width(1);
     }
     draw_gizmo3d();
     // Camera-relative axis compass. Z always represents world up.
     Vec3 axes[]={{1,0,0},{0,1,0},{0,0,1}};const char* labels[]={"X","Y","Z"};
     float colors[][3]={{1,.4f,.4f},{.4f,1,.55f},{.4f,.7f,1}};
     for(int i=0;i<3;++i){double x=270+dot(axes[i],camera3d_.right())*24,y=123-dot(axes[i],camera3d_.up())*24;
-        glColor3fv(colors[i]);glLineWidth(2);glBegin(GL_LINES);glVertex2d(270,123);glVertex2d(x,y);glEnd();draw_text_gl(x+3,y-6,labels[i],colors[i][0],colors[i][1],colors[i][2]);}glLineWidth(1);
+        draw.color(colors[i]);draw.line_width(2);draw.mesh(Primitive::Lines);draw.vertex(270,123);draw.vertex(x,y);draw.submit();draw_text_gl(x+3,y-6,labels[i],colors[i][0],colors[i][1],colors[i][2]);}draw.line_width(1);
     draw_text_gl(240,h-214,"RMB + WASD/QE: fly   Shift: fast   MMB: pan   Alt+LMB: orbit   Wheel: dolly",.8f,.87f,.94f);
     glDisable(GL_SCISSOR_TEST);
 }

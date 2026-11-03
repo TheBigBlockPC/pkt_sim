@@ -16,9 +16,7 @@ if(MSVC)
     add_compile_options(/utf-8)
 endif()
 if(APPLE)
-    # The scene renderer targets the legacy fixed-function pipeline, which macOS
-    # marks deprecated; silence the warnings for the whole build. Define it
-    # empty, like the ImGui OpenGL2 backend does, to avoid a redefinition warning.
+    # Apple deprecates OpenGL, including the supported 3.3 Core renderer.
     add_compile_definitions(GL_SILENCE_DEPRECATION=)
 endif()
 function(pkt_enable_warnings target)
@@ -122,18 +120,13 @@ add_library(imgui STATIC
     third_party/imgui/imgui_widgets.cpp
     third_party/imgui/misc/cpp/imgui_stdlib.cpp
     third_party/imgui/backends/imgui_impl_glfw.cpp)
-if(APPLE)
-    # macOS has no compatibility profile: the fixed-function scene renderer needs
-    # the legacy 2.1 context, which has no GLSL 150 for the OpenGL3 backend.
-    target_sources(imgui PRIVATE third_party/imgui/backends/imgui_impl_opengl2.cpp)
-else()
-    target_sources(imgui PRIVATE third_party/imgui/backends/imgui_impl_opengl3.cpp)
-endif()
+target_sources(imgui PRIVATE third_party/imgui/backends/imgui_impl_opengl3.cpp)
+target_compile_definitions(imgui PUBLIC GLFW_INCLUDE_NONE)
 target_include_directories(imgui PUBLIC third_party/imgui third_party/imgui/backends)
 set_target_properties(imgui PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 # ------------------------------------------------- libpkt_renderer (.so)
-# OpenGL scene (GLFW, compatibility profile) + Dear ImGui panels.
+# OpenGL 3.3 Core scene + Dear ImGui panels on all platforms.
 find_package(glfw3 REQUIRED)
 find_package(OpenGL REQUIRED)
 find_path(WEBP_INCLUDE_DIR webp/decode.h REQUIRED)
@@ -141,6 +134,8 @@ find_library(WEBP_LIBRARY NAMES webp REQUIRED)
 target_link_libraries(imgui PUBLIC glfw OpenGL::GL)
 
 add_library(pkt_renderer SHARED
+    renderer/pkt_gl.cpp
+    renderer/pkt_scene_draw.cpp
     renderer/pkt_renderer.cpp
     renderer/pkt_editor.cpp
     renderer/pkt_scene.cpp
@@ -151,7 +146,8 @@ add_library(pkt_renderer SHARED
     renderer/pkt_floor.cpp
     renderer/pkt_device_ui.cpp
 )
-target_include_directories(pkt_renderer PUBLIC renderer)
+target_include_directories(pkt_renderer PUBLIC renderer third_party/opengl)
+target_compile_definitions(pkt_renderer PRIVATE PKT_RENDERER_BUILD)
 target_include_directories(pkt_renderer PRIVATE "${WEBP_INCLUDE_DIR}")
 target_link_libraries(pkt_renderer PUBLIC pkt_sim pkt_reader pkt_project imgui glfw OpenGL::GL)
 target_link_libraries(pkt_renderer PRIVATE "${WEBP_LIBRARY}")
